@@ -1,0 +1,50 @@
+# AI gateway + background analysis worker (single worker: keep replicas at 1). Degrades cleanly if Ollama is absent (AI_ENABLED=false in siem-config).
+apiVersion: v1
+kind: Service
+metadata: { name: ai, namespace: siem, labels: { app: ai } }
+spec:
+  selector: { app: ai }
+  ports: [{ name: http, port: 8090, targetPort: 8090 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ai, namespace: siem }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ai } }
+  template:
+    metadata: { labels: { app: ai } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: ai
+          image: your-registry.example.com/siemxdr-py:1.0.0
+          workingDir: /srv/ai
+          command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8090", "--no-server-header"]
+          ports: [{ name: http, containerPort: 8090 }]
+          envFrom: [{ configMapRef: { name: siem-config, optional: false } }]   # AI_*/OLLAMA_* keys (other keys are ignored by the service)
+          env:
+            - { name: CLICKHOUSE_URL, valueFrom: { configMapKeyRef: { name: siem-config, key: CLICKHOUSE_URL } } }
+            - { name: CH_AI_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_AI_PASSWORD } } }
+            - { name: AI_SERVICE_TOKEN, valueFrom: { secretKeyRef: { name: siem-secrets, key: AI_SERVICE_TOKEN } } }
+            # alert tracker + Jira (docs/alert-tracker.md): optional keys of siem-secrets, absent until you add them (kubectl -n kavach patch secret siem-secrets ...). Non-secret JIRA_* / TRACKER_* settings go in the siem-config ConfigMap.
+            - { name: JIRA_API_TOKEN, valueFrom: { secretKeyRef: { name: siem-secrets, key: JIRA_API_TOKEN, optional: true } } }
+            - { name: TRACKER_AUDIT_KEY, valueFrom: { secretKeyRef: { name: siem-secrets, key: TRACKER_AUDIT_KEY, optional: true } } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { memory: 384Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          startupProbe:
+            httpGet: { path: /healthz, port: 8090 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8090 }
+            periodSeconds: 15
+            timeoutSeconds: 8
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8090 }
+            periodSeconds: 20
+            timeoutSeconds: 8
+            failureThreshold: 5
+      volumes: [{ name: tmp, emptyDir: {} }]

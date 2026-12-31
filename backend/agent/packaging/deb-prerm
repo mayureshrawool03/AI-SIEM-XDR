@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stops and unregisters the service on removal. On an upgrade nothing is stopped here: the new package's postinst restarts the agent once.
+set -e
+case "$1" in
+  remove|deconfigure) [ -f /opt/siem-agent/uninstall.sh ] && sh /opt/siem-agent/uninstall.sh --service-only || true;;
+esac
+exit 0

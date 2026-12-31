@@ -1,0 +1,9 @@
+{
+  "ca_file": "/certs/ca.pem",
+  "heartbeat_interval_s": 30,
+  "collectors": {
+    "logs": { "enabled": true, "files": ["/data/demo/logs/*.log"] },
+    "fim": { "enabled": true, "paths": ["/data/demo/fim"], "interval_s": 20 },
+    "inventory": { "enabled": true, "software_interval_s": 900, "process_interval_s": 60 }
+  }
+}

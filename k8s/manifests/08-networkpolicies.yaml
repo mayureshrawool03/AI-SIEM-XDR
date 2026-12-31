@@ -1,0 +1,163 @@
+# ClickHouse is EXTERNAL: egress to it is an ipBlock (deploy.sh substitutes $CLICKHOUSE_CIDR and the port from $CLICKHOUSE_URL).
+# Default deny (ingress + egress) for the namespace, then one allow-policy per workload (matrix from k8s/README.md).
+# Requires a CNI that enforces NetworkPolicy (Calico, Cilium, ...; kindnet in kind does NOT). DNS is allowed to kube-dns (label k8s-app=kube-dns).
+# Edit the ingress-controller namespace label in the `ui` policy if yours is not ingress-nginx.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: siem }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: ui, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: ui } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } } }]
+      ports: [{ port: 8480 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: api } } }]
+      ports: [{ port: 8481 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: api, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: api } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: ui } } }]
+      ports: [{ port: 8481 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ ipBlock: { cidr: __CLICKHOUSE_CIDR__ } }]      # ClickHouse runs on a VM outside the cluster
+      ports: [{ port: __CLICKHOUSE_PORT__ }]
+    - to: [{ podSelector: { matchLabels: { app: ingest } } }]
+      ports: [{ port: 8483 }]
+    - to: [{ podSelector: { matchLabels: { app: ai } } }]
+      ports: [{ port: 8090 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: ingest, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: ingest } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8482 }]
+    - from: [{ podSelector: { matchLabels: { app: api } } }]
+      ports: [{ port: 8483 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: kafka } } }]
+      ports: [{ port: 9092 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: processor, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: processor } }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: kafka } } }]
+      ports: [{ port: 9092 }]
+    - to: [{ ipBlock: { cidr: __CLICKHOUSE_CIDR__ } }]      # ClickHouse runs on a VM outside the cluster
+      ports: [{ port: __CLICKHOUSE_PORT__ }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: writer, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: writer } }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: kafka } } }]
+      ports: [{ port: 9092 }]
+    - to: [{ ipBlock: { cidr: __CLICKHOUSE_CIDR__ } }]      # ClickHouse runs on a VM outside the cluster
+      ports: [{ port: __CLICKHOUSE_PORT__ }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: ai, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: ai } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: api } } }]
+      ports: [{ port: 8090 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ ipBlock: { cidr: __CLICKHOUSE_CIDR__ } }]      # ClickHouse runs on a VM outside the cluster
+      ports: [{ port: __CLICKHOUSE_PORT__ }]
+    - to: [{ podSelector: { matchLabels: { app: ollama } } }]
+      ports: [{ port: 11434 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: kafka, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: kafka } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: ingest } } }, { podSelector: { matchLabels: { app: processor } } }, { podSelector: { matchLabels: { app: writer } } }, { podSelector: { matchLabels: { app: kafka-init } } }]
+      ports: [{ port: 9092 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: kafka } } }]
+      ports: [{ port: 9092 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: kafka-init, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: kafka-init } }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: kafka } } }]
+      ports: [{ port: 9092 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: ollama, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: ollama } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: ai } } }, { podSelector: { matchLabels: { app: ollama-pull } } }]
+      ports: [{ port: 11434 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0 } }]
+      ports: [{ port: 443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: ollama-pull, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: ollama-pull } }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: ollama } } }]
+      ports: [{ port: 11434 }]

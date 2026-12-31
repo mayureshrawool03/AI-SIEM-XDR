@@ -1,0 +1,7 @@
+#!/bin/sh
+# Enrolls this host with the KAVACH server and starts the agent (installed by the .deb and .rpm packages).
+#   sudo SIEM_ENROLL_TOKEN=enr_xxx siem-agent-enroll --server https://siem.example.internal:8482 --ca /path/server-ca.pem
+#   sudo siem-agent-enroll            on an enrolled host: re-applies the service definition and restarts the agent
+#   sudo siem-agent-enroll --help     all options (they are the installer's: --python, --ca, --server)
+# The token is read from SIEM_ENROLL_TOKEN or typed with the input hidden. It is never stored and not an option.
+exec sh /opt/siem-agent/install.sh "$@"

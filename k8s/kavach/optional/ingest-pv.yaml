@@ -1,0 +1,55 @@
+# Static PersistentVolume for the ingest service's agent-identity store (SQLite on /data).
+# Use this ONLY if your cluster has no default StorageClass / dynamic provisioner. If `kubectl get storageclass` shows a
+# default one, you do not need this file: the PVC in 03-ingest.yaml binds by itself.
+#
+# Pick ONE of the two PVs below (delete the other), fill in the <placeholders>, then apply BEFORE 03-ingest.yaml:
+#   kubectl apply -f optional/ingest-pv.yaml
+# And in 03-ingest.yaml change the PVC spec to:   storageClassName: kavach-ingest   (it must match the PV)
+#
+# The ingest pod runs as uid/gid 10001 and the data must survive restarts: losing it means every agent has to enrol again.
+#
+# ---------- Option A: a directory on ONE worker node (local volume) ----------
+# On that node first:  sudo mkdir -p /data/kavach/ingest && sudo chown 10001:10001 /data/kavach/ingest && sudo chmod 750 /data/kavach/ingest
+# The pod will always be scheduled onto that node (nodeAffinity). If the node dies, the data on it is gone: back it up.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kavach-ingest-data
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: kavach-ingest
+  volumeMode: Filesystem
+  claimRef:                        # reserve this volume for the ingest claim only
+    namespace: kavach
+    name: ingest-data
+  local:
+    path: /data/kavach/ingest
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: kubernetes.io/hostname, operator: In, values: ["k8s-kairo-workernode-03"] }
+---
+# ---------- Option B: NFS share (survives node loss; the pod can run on any node) ----------
+# On the NFS server: export the directory and  chown 10001:10001 <export-path>/kavach-ingest
+# Remove Option A above if you use this one.
+# apiVersion: v1
+# kind: PersistentVolume
+# metadata:
+#   name: kavach-ingest-data
+# spec:
+#   capacity:
+#     storage: 2Gi
+#   accessModes: [ReadWriteOnce]
+#   persistentVolumeReclaimPolicy: Retain
+#   storageClassName: kavach-ingest
+#   claimRef:
+#     namespace: kavach
+#     name: ingest-data
+#   mountOptions: [nfsvers=4.1]
+#   nfs:
+#     server: <nfs-server-ip>
+#     path: <export-path>/kavach-ingest

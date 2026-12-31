@@ -1,0 +1,24 @@
+# CI baseline: the same three stages as ./scripts/ci.sh, run in parallel. Nothing is built or deployed here, no secret is needed, and no stage touches the network beyond installing test tools.
+# (The repository's images are built from Dockerfile*.ai/api/ui by hand or by your release process; a build-and-push pipeline needs registry credentials and is deliberately not included.)
+pipelines:
+  default:
+    - parallel:
+        - step:
+            name: Static checks (syntax, data, migrations, secrets)
+            image: node:22
+            script:
+              - apt-get update -qq && apt-get install -y -qq python3-yaml > /dev/null
+              - ./scripts/ci.sh static
+        - step:
+            name: Python tests
+            image: python:3.12
+            caches:
+              - pip
+            script:
+              - python3 -m pip install --quiet pytest requests jsonschema fastapi httpx pyyaml
+              - ./scripts/ci.sh python
+        - step:
+            name: API and console tests
+            image: node:22
+            script:
+              - ./scripts/ci.sh node

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Enrolls this Mac with the KAVACH server and starts the agent (installed by the .pkg).
+#   sudo SIEM_ENROLL_TOKEN=enr_xxx siem-agent-enroll --server https://siem.example.internal:8482 --ca /path/server-ca.pem
+# The token is read from SIEM_ENROLL_TOKEN or typed with the input hidden. It is never stored and not an option.
+exec sh /opt/siem-agent/install-macos.sh "$@"

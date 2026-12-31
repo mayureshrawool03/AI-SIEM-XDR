@@ -1,0 +1,14 @@
+{
+  "feed": "demo-fixture-ioc",
+  "generated": "2026-11-17 06:00:00",
+  "notice": "DEMO FIXTURE. Indicators use RFC 5737 documentation addresses, reserved .example domains and the EICAR test file hash. Not real threat intelligence. Replace/extend via the admin API (POST /api/ti/iocs) or by loading your own feed.",
+  "indicators": [
+    {"type": "ip", "value": "203.0.113.66", "confidence": 90, "tags": ["c2", "demo"], "description": "Demo C2 server"},
+    {"type": "ip", "value": "198.51.100.23", "confidence": 75, "tags": ["scanner", "demo"], "description": "Demo mass scanner"},
+    {"type": "ip", "value": "203.0.113.7", "confidence": 45, "tags": ["bruteforce", "demo"], "description": "Demo brute-force source (low confidence)"},
+    {"type": "ip", "value": "198.51.100.77", "confidence": 85, "tags": ["miner-pool", "demo"], "description": "Demo cryptominer pool"},
+    {"type": "domain", "value": "payload-delivery.example", "confidence": 80, "tags": ["malware-delivery", "demo"], "description": "Demo payload host"},
+    {"type": "domain", "value": "c2.badhost.example", "confidence": 95, "tags": ["c2", "demo"], "description": "Demo C2 domain"},
+    {"type": "hash", "value": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f", "confidence": 100, "tags": ["eicar", "test-file", "demo"], "description": "EICAR antivirus test file (SHA-256)"}
+  ]
+}

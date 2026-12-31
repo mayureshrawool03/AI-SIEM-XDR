@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai
+  namespace: kavach
+  labels:
+    app: ai
+spec:
+  selector:
+    app: ai
+  ports:
+  - name: http
+    port: 8090
+    targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai
+  namespace: kavach
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ai
+  template:
+    metadata:
+      labels:
+        app: ai
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+      - name: regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: ai
+        image: registry.example.com/utility/kavach/kavach-ai:latest
+        workingDir: /srv/ai
+        command:
+        - /usr/local/bin/python3.12
+        - -m
+        - uvicorn
+        - app:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8090'
+        - --no-server-header
+        ports:
+        - name: http
+          containerPort: 8090
+        envFrom:
+        - configMapRef:
+            name: siem-config
+            optional: false
+        env:
+        - name: CLICKHOUSE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: CLICKHOUSE_URL
+        - name: CH_AI_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: siem-secrets
+              key: CH_AI_PASSWORD
+        - name: AI_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: siem-secrets
+              key: AI_SERVICE_TOKEN
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 192Mi
+          limits:
+            memory: 384Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: 8090
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8090
+          periodSeconds: 15
+          timeoutSeconds: 8
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8090
+          periodSeconds: 20
+          timeoutSeconds: 8
+          failureThreshold: 5
+      volumes:
+      - name: tmp
+        emptyDir: {}

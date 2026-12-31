@@ -1,0 +1,395 @@
+{
+ "about": "Detections of this platform that record an ATT&CK technique. backend/api/test/attack.test.cjs checks it against services/processor/native.py and services/ai/ueba.py. See docs/mitre-attack.md.",
+ "native": [
+  {
+   "id": "sx-fim-100",
+   "name": "Critical file changed",
+   "mitre": [
+    "T1003.008",
+    "T1037.001",
+    "T1053.003",
+    "T1053.005",
+    "T1098",
+    "T1098.004",
+    "T1136.001",
+    "T1543.002",
+    "T1543.004",
+    "T1547.001",
+    "T1548.003",
+    "T1554",
+    "T1556.003",
+    "T1565.001",
+    "T1574.006"
+   ],
+   "telemetry": [
+    "file_integrity"
+   ]
+  },
+  {
+   "id": "sx-fim-101",
+   "name": "File created in a staging directory",
+   "mitre": [
+    "T1074.001"
+   ],
+   "telemetry": [
+    "file_integrity"
+   ]
+  },
+  {
+   "id": "sx-fim-102",
+   "name": "File became world-writable",
+   "mitre": [
+    "T1222.002"
+   ],
+   "telemetry": [
+    "file_integrity"
+   ]
+  },
+  {
+   "id": "sx-proc-100",
+   "name": "Known offensive or miner tool running",
+   "mitre": [
+    "T1496",
+    "T1059"
+   ],
+   "telemetry": [
+    "process_snapshots"
+   ]
+  },
+  {
+   "id": "sx-proc-101",
+   "name": "Process running from a world-writable directory",
+   "mitre": [
+    "T1036.005"
+   ],
+   "telemetry": [
+    "process_snapshots"
+   ]
+  },
+  {
+   "id": "sx-ctr-100",
+   "name": "Privileged container started",
+   "mitre": [
+    "T1611"
+   ],
+   "telemetry": [
+    "container_runtime"
+   ]
+  },
+  {
+   "id": "sx-ctr-101",
+   "name": "Suspicious process in a container",
+   "mitre": [
+    "T1496"
+   ],
+   "telemetry": [
+    "container_runtime"
+   ]
+  },
+  {
+   "id": "sx-ctr-102",
+   "name": "Download-and-execute in a container",
+   "mitre": [
+    "T1105",
+    "T1059.004"
+   ],
+   "telemetry": [
+    "container_runtime"
+   ]
+  },
+  {
+   "id": "sx-ctr-103",
+   "name": "Interactive shell in a container",
+   "mitre": [
+    "T1609"
+   ],
+   "telemetry": [
+    "container_runtime"
+   ]
+  },
+  {
+   "id": "sx-k8s-100",
+   "name": "kubectl exec or attach",
+   "mitre": [
+    "T1609"
+   ],
+   "telemetry": [
+    "k8s_audit"
+   ]
+  },
+  {
+   "id": "sx-k8s-101",
+   "name": "Anonymous API request succeeded",
+   "mitre": [
+    "T1190"
+   ],
+   "telemetry": [
+    "k8s_audit"
+   ]
+  },
+  {
+   "id": "sx-k8s-102",
+   "name": "RBAC binding changed",
+   "mitre": [
+    "T1098"
+   ],
+   "telemetry": [
+    "k8s_audit"
+   ]
+  },
+  {
+   "id": "sx-k8s-103",
+   "name": "Secret read by a user",
+   "mitre": [
+    "T1552.007"
+   ],
+   "telemetry": [
+    "k8s_audit"
+   ]
+  },
+  {
+   "id": "sx-k8s-104",
+   "name": "API request denied",
+   "mitre": [
+    "T1078"
+   ],
+   "telemetry": [
+    "k8s_audit"
+   ]
+  },
+  {
+   "id": "sx-mac-100",
+   "name": "macOS authentication failure",
+   "mitre": [
+    "T1110"
+   ],
+   "telemetry": [
+    "auth_logs"
+   ]
+  },
+  {
+   "id": "sx-mac-110",
+   "name": "macOS repeated authentication failures",
+   "mitre": [
+    "T1110"
+   ],
+   "telemetry": [
+    "auth_logs"
+   ]
+  },
+  {
+   "id": "sx-win-100",
+   "name": "Windows detection sx-win-100",
+   "mitre": [
+    "T1110"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-110",
+   "name": "Windows detection sx-win-110",
+   "mitre": [
+    "T1110"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-120",
+   "name": "Windows detection sx-win-120",
+   "mitre": [
+    "T1021.001"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-130",
+   "name": "Windows detection sx-win-130",
+   "mitre": [
+    "T1136.001"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-131",
+   "name": "Windows detection sx-win-131",
+   "mitre": [
+    "T1098",
+    "T1110"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-140",
+   "name": "Windows detection sx-win-140",
+   "mitre": [
+    "T1098"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-145",
+   "name": "Windows detection sx-win-145",
+   "mitre": [
+    "T1562.002"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-150",
+   "name": "Windows detection sx-win-150",
+   "mitre": [
+    "T1070.001"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-160",
+   "name": "Windows detection sx-win-160",
+   "mitre": [
+    "T1543.003"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-170",
+   "name": "Windows detection sx-win-170",
+   "mitre": [
+    "T1053.005"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-180",
+   "name": "Windows detection sx-win-180",
+   "mitre": [
+    "T1059.001"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-190",
+   "name": "Windows detection sx-win-190",
+   "mitre": [
+    "T1204.002"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-192",
+   "name": "Windows detection sx-win-192",
+   "mitre": [
+    "T1562.001"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-win-193",
+   "name": "Windows detection sx-win-193",
+   "mitre": [
+    "T1562.001"
+   ],
+   "telemetry": [
+    "windows_events"
+   ]
+  },
+  {
+   "id": "sx-hlth-100",
+   "name": "Audit collection stopped on a host whose agent kept reporting",
+   "mitre": [
+    "T1562.001"
+   ],
+   "telemetry": [
+    "endpoint_sensor"
+   ]
+  },
+  {
+   "id": "sx-hlth-101",
+   "name": "Audit rules for the endpoint sensor are no longer loaded",
+   "mitre": [
+    "T1562.001"
+   ],
+   "telemetry": [
+    "endpoint_sensor"
+   ]
+  }
+ ],
+ "ueba": [
+  {
+   "id": "ueba-failed_login_burst",
+   "name": "UEBA: failed login burst",
+   "mitre": [
+    "T1110"
+   ],
+   "telemetry": [
+    "ueba"
+   ]
+  },
+  {
+   "id": "ueba-new_login_source",
+   "name": "UEBA: new login source",
+   "mitre": [
+    "T1078"
+   ],
+   "telemetry": [
+    "ueba"
+   ]
+  },
+  {
+   "id": "ueba-unusual_login_hour",
+   "name": "UEBA: unusual login hour",
+   "mitre": [
+    "T1078"
+   ],
+   "telemetry": [
+    "ueba"
+   ]
+  },
+  {
+   "id": "ueba-rare_process",
+   "name": "UEBA: rare process",
+   "mitre": [
+    "T1059",
+    "T1036"
+   ],
+   "telemetry": [
+    "ueba"
+   ]
+  },
+  {
+   "id": "ueba-privilege_activity_spike",
+   "name": "UEBA: privilege activity spike",
+   "mitre": [
+    "T1548"
+   ],
+   "telemetry": [
+    "ueba"
+   ]
+  }
+ ]
+}

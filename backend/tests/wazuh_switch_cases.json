@@ -1,0 +1,12 @@
+[
+ [{}, true],
+ [{"WAZUH_RULES_ENABLED": "true"}, true],
+ [{"WAZUH_RULES_ENABLED": "false"}, true],
+ [{"WAZUH_RULES_ENABLED": "false", "AI_ONLY_ACKNOWLEDGED": "false"}, true],
+ [{"WAZUH_RULES_ENABLED": "false", "AI_ONLY_ACKNOWLEDGED": "true"}, false],
+ [{"WAZUH_RULES_ENABLED": " OFF ", "AI_ONLY_ACKNOWLEDGED": "YES"}, false],
+ [{"WAZUH_RULES_ENABLED": "0", "AI_ONLY_ACKNOWLEDGED": "1"}, false],
+ [{"WAZUH_RULES_ENABLED": "nope", "AI_ONLY_ACKNOWLEDGED": "true"}, true],
+ [{"WAZUH_RULES_ENABLED": "false", "AI_ONLY_ACKNOWLEDGED": "maybe"}, true],
+ [{"AI_ONLY_ACKNOWLEDGED": "true"}, true]
+]

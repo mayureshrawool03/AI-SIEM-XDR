@@ -1,0 +1,22 @@
+# secrets and local state: never commit
+.env
+certs/
+*.key
+id_rsa
+id_rsa.*
+id_ed25519*
+.pytest_cache/
+__pycache__/
+node_modules/
+.DS_Store
+
+# backups written by scripts/backup.py hold account hashes, audit records and incident content: never commit them
+backups/
+*.tar.gpg
+# editor / OS noise
+.vscode/
+.idea/
+*.swp
+
+# built enrollment kits can embed enrollment tokens: never commit
+dist/

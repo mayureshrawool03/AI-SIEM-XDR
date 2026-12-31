@@ -1,0 +1,36 @@
+# Kafka consumer. Replicas > 1 only helps up to the topic partition count (3).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: writer, namespace: kavach }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: writer } }
+  template:
+    metadata: { labels: { app: writer } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false      # Kubernetes would otherwise inject INGEST_PORT=tcp://..., UI_PORT=tcp://... and break the apps
+      imagePullSecrets: [{ name: regcred }]      # private registry (see README)
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: writer
+          image: __REGISTRY__/kavach-backend:__TAG__
+          workingDir: /srv/writer
+          command: ["python3", "main.py"]
+          env:
+            - { name: KAFKA_BOOTSTRAP, valueFrom: { configMapKeyRef: { name: siem-config, key: KAFKA_BOOTSTRAP } } }
+            - { name: CLICKHOUSE_URL, valueFrom: { configMapKeyRef: { name: siem-config, key: CLICKHOUSE_URL } } }
+            - { name: CH_WRITER_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_WRITER_PASSWORD } } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          startupProbe:
+            exec: { command: [sh, -c, 'test -n "$(find /tmp/healthy -mmin -1 2>/dev/null)"'] }
+            periodSeconds: 10
+            failureThreshold: 18
+          livenessProbe:
+            exec: { command: [sh, -c, 'test -n "$(find /tmp/healthy -mmin -1 2>/dev/null)"'] }
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+      volumes: [{ name: tmp, emptyDir: {} }]

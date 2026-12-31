@@ -1,0 +1,35 @@
+# systemd unit for the KAVACH responder (docs/responder.md). UNVERIFIED on a real host: review it before use.
+# It runs as root because reading other users' /proc entries, home directories and the login records needs it, but with a reduced capability set, no new privileges,
+# read-only access to the rest of the system and write access only to its own state directory.
+# PrivateTmp is deliberately OFF: the triage lists the host's real /tmp, /var/tmp and /dev/shm.
+[Unit]
+Description=KAVACH responder (read-only triage on a signed, approved command)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/kavach-responder/config.json
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 /opt/kavach-responder/kavach_responder.py --config /etc/kavach-responder/config.json
+Restart=on-failure
+RestartSec=10
+Nice=10
+CPUQuota=20%
+MemoryMax=192M
+TasksMax=32
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kavach-responder
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+PrivateTmp=no
+
+[Install]
+WantedBy=multi-user.target

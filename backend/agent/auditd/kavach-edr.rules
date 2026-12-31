@@ -1,0 +1,23 @@
+## KAVACH endpoint telemetry: example Linux audit rules (docs/agent-auditd.md). REVIEW BEFORE USE. Nothing installs this file: you deploy it with your own configuration management.
+##
+## Install on a test host first:
+##   cp kavach-edr.rules /etc/audit/rules.d/kavach-edr.rules && augenrules --load        (or: auditctl -R kavach-edr.rules)
+## Then check it is loaded:  auditctl -l | grep kavach      and, with the agent switched on, the sensor shows "ok" in the console.
+##
+## What it records (keys are what the agent filters on: collectors.auditd.keys):
+##   kavach_exec  every successful execve / execveat: the command line, the parent pid, the login user (auid) and the working directory.
+##   kavach_net   outbound connect() calls that succeeded or are in progress (non-blocking sockets report -EINPROGRESS and are real connections).
+##                The audit record has the destination only, not the protocol and not the local port.
+##
+## VOLUME: execve auditing records EVERY command, and a busy server can produce thousands of records a minute. Start on a few hosts, watch the size of /var/log/audit, then widen.
+## Add exclusions for known-noisy, trusted programs ABOVE the rules below (the first matching rule wins), for example:
+##   -a never,exit -F arch=b64 -S execve -F exe=/usr/sbin/some-monitoring-agent
+## Size the kernel backlog for your load (a full backlog LOSES records; see `auditctl -s`):
+##   -b 8192
+##
+## Not included on purpose: -e 2 (immutable rules: they then need a reboot to change) and 32-bit connect() (it goes through socketcall and is not collected).
+
+-a always,exit -F arch=b64 -S execve,execveat -F success=1 -k kavach_exec
+-a always,exit -F arch=b32 -S execve,execveat -F success=1 -k kavach_exec
+-a always,exit -F arch=b64 -S connect -F success=1 -k kavach_net
+-a always,exit -F arch=b64 -S connect -F exit=-EINPROGRESS -k kavach_net

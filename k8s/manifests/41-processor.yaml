@@ -1,0 +1,37 @@
+# Kafka consumer. Replicas > 1 only helps up to the topic partition count (3).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: processor, namespace: siem }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: processor } }
+  template:
+    metadata: { labels: { app: processor } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: processor
+          image: your-registry.example.com/siemxdr-py:1.0.0
+          workingDir: /srv/processor
+          command: ["python", "main.py"]
+          env:
+            - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
+            - { name: CLICKHOUSE_URL, valueFrom: { configMapKeyRef: { name: siem-config, key: CLICKHOUSE_URL } } }
+            - { name: CH_PROCESSOR_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_PROCESSOR_PASSWORD } } }
+            - { name: ALERT_MIN_LEVEL, valueFrom: { configMapKeyRef: { name: siem-config, key: ALERT_MIN_LEVEL } } }
+            - { name: WAZUH_RULES_ENABLED, valueFrom: { configMapKeyRef: { name: siem-config, key: WAZUH_RULES_ENABLED } } }
+            - { name: AI_ONLY_ACKNOWLEDGED, valueFrom: { configMapKeyRef: { name: siem-config, key: AI_ONLY_ACKNOWLEDGED } } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          startupProbe:
+            exec: { command: [sh, -c, 'test -n "$(find /tmp/healthy -mmin -1 2>/dev/null)"'] }
+            periodSeconds: 10
+            failureThreshold: 18
+          livenessProbe:
+            exec: { command: [sh, -c, 'test -n "$(find /tmp/healthy -mmin -1 2>/dev/null)"'] }
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+      volumes: [{ name: tmp, emptyDir: {} }]

@@ -1,0 +1,74 @@
+# Response-command signer (docs/response-channel-design.md, docs/responder.md). The ONLY component that can sign a command a host's responder will obey. It re-reads the stored approval itself, signs
+# one command per approved host-triage action (5 minutes, one host, once), and refuses everything else. It signs nothing while RESPONSE_DISPATCH_ENABLED is "false" (the default).
+# Prerequisites (README.md, "Response channel"): migration 035 applied and db/clickhouse/grants/response_commands.grant.sql run (create the user siem_signer first), the Secrets `siem-signer` (SIGNER_TOKEN,
+# INGEST_SIGNER_TOKEN, CH_SIGNER_PASSWORD) and `signer-key` (signer.key, made with backend/services/signer/genkey.py), the image kavach-signer (backend/Dockerfile.signer), and api + ingest rebuilt.
+# Deployed ONLY with `WITH_SIGNER=1 ./deploy.sh`.
+# EXACTLY ONE replica, Recreate strategy: the ledger that makes "an action is signed once, ever" is a SQLite file on the volume below. It must survive restarts (do not use emptyDir) and must never be
+# shared by two pods. Losing it loses that guarantee: back it up with the cluster's volume snapshots.
+# The signing key is a Kubernetes Secret: turn on encryption at rest for Secrets in your cluster and limit who can read this one (see the design's key custody and rotation plan). Mounted mode 0440 for the
+# pod's group (fsGroup); the signer refuses a key file that others can access.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: signer-config, namespace: kavach }
+data:
+  RESPONSE_DISPATCH_ENABLED: "false"          # "true" lets the signer sign. The API has its own switch in siem-config: BOTH must be "true". Changing this needs a restart (roll the deployment).
+  SIGNER_PORT: "8095"
+  SIGNER_LEDGER: /var/lib/signer/ledger.db
+  SIGNER_KEY_FILE: /etc/signer/signer.key
+  SIGNER_INGEST_URL: http://ingest:8483       # ingest's internal admin port (never published)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: signer-ledger, namespace: kavach }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: signer, namespace: kavach }
+spec:
+  type: ClusterIP
+  selector: { app: signer }
+  ports: [{ name: http, port: 8095, targetPort: 8095 }]       # reached only by the api (NetworkPolicy); never exposed outside
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: signer, namespace: kavach }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: signer } }
+  template:
+    metadata: { labels: { app: signer } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: regcred }]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: signer
+          image: __REGISTRY__/kavach-signer:__TAG__
+          workingDir: /srv/signer
+          command: ["python3", "signer_app.py"]
+          ports: [{ name: http, containerPort: 8095 }]
+          envFrom: [{ configMapRef: { name: signer-config } }]
+          env:
+            - { name: CLICKHOUSE_URL, valueFrom: { configMapKeyRef: { name: siem-config, key: CLICKHOUSE_URL } } }
+            - { name: CH_SIGNER_USER, value: siem_signer }
+            - { name: CH_SIGNER_PASSWORD, valueFrom: { secretKeyRef: { name: siem-signer, key: CH_SIGNER_PASSWORD } } }      # no optional: a missing secret shows as CreateContainerConfigError, not as a silent failure
+            - { name: SIGNER_TOKEN, valueFrom: { secretKeyRef: { name: siem-signer, key: SIGNER_TOKEN } } }
+            - { name: SIGNER_INGEST_TOKEN, valueFrom: { secretKeyRef: { name: siem-signer, key: INGEST_SIGNER_TOKEN } } }
+          volumeMounts:
+            - { name: key, mountPath: /etc/signer, readOnly: true }
+            - { name: ledger, mountPath: /var/lib/signer }
+            - { name: tmp, mountPath: /tmp }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          startupProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5, failureThreshold: 12 }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3 }
+      volumes:
+        - { name: key, secret: { secretName: signer-key, defaultMode: 0440, items: [{ key: signer.key, path: signer.key }] } }
+        - { name: ledger, persistentVolumeClaim: { claimName: signer-ledger } }
+        - { name: tmp, emptyDir: {} }

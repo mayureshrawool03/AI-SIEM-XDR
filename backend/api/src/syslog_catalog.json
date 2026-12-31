@@ -1,0 +1,31 @@
+{
+  "note": "What the System Logs page can show, per platform (docs/system-logs.md). Checked against the agent's collectors (backend/agent/siem_agent.py): a source is listed here only when a collector for it exists in this repository. Whether it works on a given host is reported by that host's agent in its heartbeat, never assumed from this list.",
+  "platforms": [
+    { "os": "linux", "title": "Linux",
+      "sources": [
+        { "id": "journald", "title": "systemd journal", "how": "journalctl -o json, read after a saved cursor", "default": "auto: collected only when none of the syslog files below exist, so one message is not collected twice", "enable": "collectors.journald.enabled = true (or false) in the agent config", "permission": "root, or membership of the systemd-journal group; without it the agent sees only its own user's messages and reports state 'limited'", "limits": ["Messages below collectors.journald.min_priority (default 6 = info) are not collected."] },
+        { "id": "syslog", "title": "Syslog files", "how": "tail of /var/log/syslog, /var/log/messages", "default": "on (files that do not exist are reported as not_found, which is normal on a distribution that uses the other name)", "enable": "collectors.logs.files", "permission": "root or membership of the adm group", "limits": ["Indented continuation lines are joined to the previous record only when they arrive in the same read.", "The year and time zone are not in a syslog line: the agent assumes its own zone and the current year."] },
+        { "id": "auth", "title": "Authentication log", "how": "tail of /var/log/auth.log (Debian family) or /var/log/secure (RHEL family)", "default": "on", "enable": "collectors.logs.files", "permission": "root or membership of the adm group", "limits": ["Only the lines the file contains: sudo and su are visible here but the bundled rule set raises no alert for them."] }
+      ] },
+    { "os": "windows", "title": "Windows",
+      "sources": [
+        { "id": "windows_system", "title": "System event log", "how": "wevtutil qe System, by record id (no duplicates)", "default": "on: 41, 1074, 6005, 6006, 6008 (boot and shutdown), 7000, 7009, 7023, 7024, 7026, 7031, 7034, 7040 (service state), 7045, 104", "enable": "collectors.windows_events.channels", "permission": "administrator or SYSTEM", "limits": ["Only the listed event ids: other System events are not collected."] },
+        { "id": "windows_security", "title": "Security event log", "how": "wevtutil qe Security, by record id", "default": "on: logon 4624 (routine service and machine logons dropped), 4625, 4648, account and group changes, 4608, 4609, 4616, 1102", "enable": "collectors.windows_events.channels", "permission": "administrator or SYSTEM (the Security log is not readable otherwise)", "limits": ["Process creation 4688 is not collected unless auditing is enabled and the id is added.", "Events appear only if the Windows audit policy records them."] }
+      ] },
+    { "os": "macos", "title": "macOS",
+      "sources": [
+        { "id": "macos_security", "title": "Unified log: authentication", "how": "log show --style ndjson with a narrow predicate (sshd, su, login, sudo, authd, opendirectoryd failures)", "default": "on", "enable": "collectors.macos_log", "permission": "root (log show needs it)", "limits": ["Successful local logons are not collected."] },
+        { "id": "macos_system", "title": "Unified log: system errors", "how": "log show with: error or fault messages from kernel, launchd, configd, powerd, syspolicyd, securityd, trustd, diskarbitrationd, opendirectoryd, xpcproxy only", "default": "on", "enable": "collectors.macos_system", "permission": "root", "limits": ["Nothing below error level, and no application logs."] }
+      ] }
+  ],
+  "not_collected": [
+    "Linux kernel ring buffer (dmesg) and audit.log (auditd) as separate sources.",
+    "Windows Application log and the Windows Firewall log.",
+    "macOS system.log, install.log and application logs.",
+    "Any host without the SIEM agent (network devices, appliances) - there is no syslog receiver in this deployment."
+  ],
+  "unverifiable": [
+    "Encryption at rest of the ClickHouse volume and immutability of stored logs are not visible to the application and are not shown as facts.",
+    "Whether a source is complete: the agent can report that it is running and what it read, not what it could not see."
+  ]
+}

@@ -1,0 +1,68 @@
+# OPTIONAL. Skip this file and set AI_ENABLED: "false" in 05-config.yaml to run without AI. UNTESTED on a live cluster.
+# CPU-only, a 3B model needs ~4 GB RAM; raise limits or schedule onto GPU nodes for speed.
+apiVersion: v1
+kind: Service
+metadata: { name: ollama, namespace: siem, labels: { app: ollama } }
+spec:
+  selector: { app: ollama }
+  ports: [{ name: http, port: 11434, targetPort: 11434 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: ollama, namespace: siem }
+spec:
+  serviceName: ollama
+  replicas: 1
+  selector: { matchLabels: { app: ollama } }
+  template:
+    metadata: { labels: { app: ollama } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.5.7
+          ports: [{ name: http, containerPort: 11434 }]
+          env:
+            - { name: HOME, value: /models }
+            - { name: OLLAMA_MODELS, value: /models/models }
+            - { name: OLLAMA_HOST, value: "0.0.0.0:11434" }
+          volumeMounts: [{ name: models, mountPath: /models }]
+          resources: { requests: { cpu: "1", memory: 4Gi }, limits: { memory: 6Gi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          readinessProbe:
+            httpGet: { path: /, port: 11434 }
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: { path: /, port: 11434 }
+            periodSeconds: 30
+            failureThreshold: 6
+  volumeClaimTemplates:
+    - metadata: { name: models }
+      spec:
+        accessModes: [ReadWriteOnce]
+        # storageClassName: standard
+        resources: { requests: { storage: 20Gi } }
+---
+# Pulls the model once (re-apply after deleting the Job to change OLLAMA_MODEL; keep the value equal to siem-config OLLAMA_MODEL).
+apiVersion: batch/v1
+kind: Job
+metadata: { name: ollama-pull, namespace: siem }
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata: { labels: { app: ollama-pull } }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: pull
+          image: ollama/ollama:0.5.7
+          command: ["sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 5; done; ollama pull qwen2.5:3b"]
+          env:
+            - { name: OLLAMA_HOST, value: "http://ollama:11434" }
+            - { name: HOME, value: /tmp }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }

@@ -1,0 +1,32 @@
+# Creates tables + least-privilege ClickHouse users. Jobs are immutable: `kubectl delete job migrate -n siem` before re-applying
+# (the migrations are idempotent). processor/writer/api/ai wait for it by waiting until their own ClickHouse user can log in.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: migrate, namespace: siem }
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata: { labels: { app: migrate } }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: migrate
+          image: your-registry.example.com/siemxdr-py:1.0.0
+          workingDir: /srv/common
+          command: ["sh", "-c", "python -m siemcommon.migrate && python -m siemcommon.migrate feeds"]
+          env:
+            - { name: CLICKHOUSE_URL, value: "http://clickhouse:8123" }
+            - { name: CH_ADMIN_USER, value: admin }
+            - { name: CH_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_ADMIN_PASSWORD } } }
+            - { name: CH_WRITER_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_WRITER_PASSWORD } } }
+            - { name: CH_PROCESSOR_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_PROCESSOR_PASSWORD } } }
+            - { name: CH_API_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_API_PASSWORD } } }
+            - { name: CH_AI_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_AI_PASSWORD } } }
+            - { name: RETENTION_DAYS, valueFrom: { configMapKeyRef: { name: siem-config, key: RETENTION_DAYS } } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumes: [{ name: tmp, emptyDir: {} }]

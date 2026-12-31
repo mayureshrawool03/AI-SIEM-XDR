@@ -1,0 +1,69 @@
+{
+  "server_url": "https://siem.example.internal:8482",
+  "ca_file": "/etc/siem-agent/ca.pem",
+  "state_dir": "/var/lib/siem-agent",
+  "log_file": "",
+  "hostname": "",
+  "heartbeat_interval_s": 60,
+  "spool": {
+    "max_mb": 64,
+    "flush_interval_s": 5,
+    "max_events_per_batch": 200
+  },
+  "collectors": {
+    "logs": {
+      "enabled": true,
+      "files": [],
+      "from_beginning": false,
+      "max_line_bytes": 8192,
+      "max_lines_per_cycle": 2000
+    },
+    "fim": {
+      "enabled": true,
+      "paths": [
+        "/etc/hosts",
+        "/etc/sudoers",
+        "/etc/sudoers.d",
+        "/etc/ssh/sshd_config",
+        "/etc/pam.d",
+        "/Library/LaunchDaemons",
+        "/Library/LaunchAgents",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/etc/zshrc",
+        "/etc/profile"
+      ],
+      "exclude": [
+        "*.swp",
+        "*~",
+        ".DS_Store"
+      ],
+      "interval_s": 300,
+      "max_hash_bytes": 52428800,
+      "max_files": 20000,
+      "emit_baseline": true
+    },
+    "inventory": {
+      "enabled": true,
+      "software_interval_s": 3600,
+      "process_interval_s": 300,
+      "collect_cmdline": false,
+      "map_pids": true
+    },
+    "macos_log": {
+      "enabled": true,
+      "interval_s": 60,
+      "predicate": "(process == \"sshd\") OR (process == \"su\") OR (process == \"login\") OR (process == \"screensharingd\") OR (process == \"sudo\" AND (eventMessage CONTAINS \"COMMAND=\" OR eventMessage CONTAINS[c] \"incorrect password\" OR eventMessage CONTAINS[c] \"authentication failure\" OR eventMessage CONTAINS[c] \"not in the sudoers\" OR eventMessage CONTAINS[c] \"NOT in sudoers\")) OR (process == \"opendirectoryd\" AND (eventMessage CONTAINS[c] \"authentication failed\" OR eventMessage CONTAINS[c] \"VerifyPassword failed\" OR eventMessage CONTAINS[c] \"Failed SecureToken\")) OR (process == \"authd\" AND (eventMessage CONTAINS[c] \"authorizing right\" OR eventMessage CONTAINS[c] \"failed to authorize\")) OR (process == \"SecurityAgent\" AND eventMessage CONTAINS[c] \"fail\")",
+      "timeout_s": 90,
+      "max_events_per_cycle": 2000
+    },
+    "macos_system": {
+      "enabled": true,
+      "interval_s": 120,
+      "predicate": "(messageType == error OR messageType == fault) AND (process == \"kernel\" OR process == \"launchd\" OR process == \"configd\" OR process == \"powerd\" OR process == \"syspolicyd\" OR process == \"securityd\" OR process == \"trustd\" OR process == \"diskarbitrationd\" OR process == \"opendirectoryd\" OR process == \"xpcproxy\")",
+      "timeout_s": 90,
+      "max_events_per_cycle": 1000,
+      "exclude_regex": []
+    }
+  }
+}

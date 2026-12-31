@@ -1,0 +1,13 @@
+#!/bin/sh
+# Files are installed. A host that is already enrolled (an upgrade, or a reinstall after a removal without --purge) keeps its identity: refresh the service and restart.
+# A new host cannot be enrolled here: that needs a one-time token, which a package must never carry.
+set -e
+if [ "$1" = configure ]; then
+  if [ -s /var/lib/siem-agent/identity.json ]; then
+    sh /opt/siem-agent/install.sh || echo "siem-agent: the files are installed but the agent is not confirmed healthy; run: sudo siem-agent-enroll   (and see /opt/siem-agent docs)" >&2
+  else
+    echo "siem-agent: installed but NOT enrolled yet. Next:"
+    echo "  sudo SIEM_ENROLL_TOKEN=<token from the console> siem-agent-enroll --server https://<server>:8482 --ca /path/to/server-ca.pem"
+  fi
+fi
+exit 0

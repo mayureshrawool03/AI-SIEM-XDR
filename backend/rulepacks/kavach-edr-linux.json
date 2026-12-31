@@ -1,0 +1,1461 @@
+{
+ "format": "kavach-custom-rules/1",
+ "about": "KAVACH Linux EDR rule pack. Import with Rules > Import. Every rule arrives as a DRAFT: nothing runs until an admin enables it. See docs/edr-detection-pack.md.",
+ "rules": [
+  {
+   "uid": "custom:bcf7ef7e",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Shell opens a network socket through /dev/tcp",
+    "description": "A shell command line uses the bash /dev/tcp or /dev/udp pseudo-device. That is how a reverse shell is built without any extra tool. Rare in normal administration; some health-check scripts use it to test a port.",
+    "severity": 12,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "ash",
+        "ksh"
+       ]
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "/dev/(tcp|udp)/"
+      }
+     ]
+    },
+    "mitre": [
+     "T1059.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-001"
+    ],
+    "recommendation": "Find who ran it (login_user, user) and what the connection went to. If it is not a known health check, treat the host as suspect and review the process tree."
+   }
+  },
+  {
+   "uid": "custom:0b5f9225",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Netcat started with a command to run",
+    "description": "nc, ncat or netcat started with -e or -c (run a program on connect). Used for bind and reverse shells.",
+    "severity": 12,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "nc",
+        "ncat",
+        "netcat",
+        "nc.traditional",
+        "nc.openbsd"
+       ]
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": " -e "
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": " -c "
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "--exec"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "--sh-exec"
+      }
+     ]
+    },
+    "mitre": [
+     "T1059.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-002"
+    ],
+    "recommendation": "Confirm with the user who ran it. If unexpected, isolate the host through your normal process and review outbound connections of the same pid."
+   }
+  },
+  {
+   "uid": "custom:55410c22",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "socat started with an exec or shell address",
+    "description": "socat with an EXEC: or SYSTEM: address, which connects a program's input and output to a socket: the usual socat reverse shell.",
+    "severity": 12,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "equals",
+       "value": "socat"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "exec:"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "system:"
+      }
+     ]
+    },
+    "mitre": [
+     "T1059.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-003"
+    ],
+    "recommendation": "Confirm with the owner. Review the process tree and outbound connections of the same host around this time."
+   }
+  },
+  {
+   "uid": "custom:bd9e8b15",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Scripting language starts a socket shell",
+    "description": "python, perl, ruby or php started with an inline script that opens a socket and starts a shell or terminal (the one-line reverse shell).",
+    "severity": 12,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "regex",
+       "value": "^(python[0-9.]*|perl|ruby|php[0-9.]*)$"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "socket"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(?i)(/bin/(ba|da)?sh|pty\\.spawn|subprocess|exec\\s*\\()"
+      }
+     ]
+    },
+    "mitre": [
+     "T1059.006",
+     "T1059.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-004"
+    ],
+    "recommendation": "Check who ran it and from where. A legitimate script file would not normally appear as one inline command."
+   }
+  },
+  {
+   "uid": "custom:8ac8c852",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Download piped into a shell",
+    "description": "curl or wget output piped straight into a shell (curl ... | sh). Common in installers, so expect some legitimate use; the risk is that nothing is checked before it runs.",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "ash",
+        "ksh"
+       ]
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(?i)\\b(curl|wget)\\b[^|;]*\\|\\s*(sudo\\s+)?(ba|da|z)?sh\\b"
+      }
+     ]
+    },
+    "mitre": [
+     "T1105",
+     "T1059.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-005"
+    ],
+    "recommendation": "Confirm the source URL and who ran it. Prefer downloading, verifying a checksum and then running."
+   }
+  },
+  {
+   "uid": "custom:cc8aa1e7",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Decoded text piped into a shell",
+    "description": "base64 -d (or --decode) piped into a shell: a way to hide the real command from a casual reader.",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "ash",
+        "ksh"
+       ]
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(?i)base64\\s+(-d|--decode)[^|;]*\\|\\s*(sudo\\s+)?(ba|da|z)?sh\\b"
+      }
+     ]
+    },
+    "mitre": [
+     "T1140",
+     "T1027"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-006"
+    ],
+    "recommendation": "Decode the payload in a safe place (not by running it) and compare with what the user was doing."
+   }
+  },
+  {
+   "uid": "custom:08d38665",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Program started from a temporary or shared-memory directory",
+    "description": "The program file is under /tmp, /var/tmp or /dev/shm. These are writable by everyone and hold what an attacker drops. Build and test tools sometimes run from here.",
+    "severity": 9,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.exe",
+       "op": "starts_with",
+       "value": "/tmp/"
+      },
+      {
+       "field": "data.exe",
+       "op": "starts_with",
+       "value": "/var/tmp/"
+      },
+      {
+       "field": "data.exe",
+       "op": "starts_with",
+       "value": "/dev/shm/"
+      }
+     ]
+    },
+    "mitre": [
+     "T1036.005"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-007"
+    ],
+    "recommendation": "Check the file's owner and hash if it still exists, and what created it. Compare with software build or CI activity on the host."
+   }
+  },
+  {
+   "uid": "custom:63307f19",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Download tool writes to a temporary directory",
+    "description": "curl or wget with an output file under /tmp, /var/tmp or /dev/shm: the first step of fetching a tool or payload. Package and build scripts do this too, so this is a low-confidence rule.",
+    "severity": 7,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "curl",
+        "wget"
+       ]
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(/tmp/|/var/tmp/|/dev/shm/)"
+      }
+     ]
+    },
+    "mitre": [
+     "T1105"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-008"
+    ],
+    "recommendation": "Review the URL and what ran next from that directory (the process tree page)."
+   }
+  },
+  {
+   "uid": "custom:60caf955",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Shell history disabled or cleared",
+    "description": "A command that clears the shell history or turns it off for the session (history -c, unset HISTFILE, HISTFILE=/dev/null, HISTSIZE=0).",
+    "severity": 9,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "history -c"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "unset HISTFILE"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "HISTFILE=/dev/null"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "HISTSIZE=0"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "HISTFILESIZE=0"
+      }
+     ]
+    },
+    "mitre": [
+     "T1070.003"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-009"
+    ],
+    "recommendation": "Ask the user why. Combined with other alerts on the same host in the same session, treat as a sign of covering tracks."
+   }
+  },
+  {
+   "uid": "custom:1ee23ec0",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "System log or history file deleted or emptied",
+    "description": "rm, shred or truncate aimed at /var/log or a shell history file. Log rotation uses logrotate, not these commands.",
+    "severity": 10,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "rm",
+        "shred",
+        "truncate",
+        "unlink"
+       ]
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "/var/log/"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": ".bash_history"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": ".zsh_history"
+      }
+     ]
+    },
+    "mitre": [
+     "T1070"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-010"
+    ],
+    "recommendation": "Check that the logs are also kept elsewhere (this platform keeps what was already sent). Find who ran it."
+   }
+  },
+  {
+   "uid": "custom:2d8e750e",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Audit or logging turned off",
+    "description": "auditctl used to disable auditing (-e 0) or delete its rules (-D), or setenforce 0. Anyone doing this blinds the sensor that produced this alert.",
+    "severity": 13,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "^(\\S*/)?auditctl\\s+(-e\\s*0|-D)\\b"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "^(\\S*/)?setenforce\\s+(0|permissive)\\b"
+      }
+     ]
+    },
+    "mitre": [
+     "T1562.001"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-011"
+    ],
+    "recommendation": "Treat as high priority: the host may stop reporting. Confirm with change records, and check the sensor health of the host."
+   }
+  },
+  {
+   "uid": "custom:52d6eb43",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Security or logging service stopped",
+    "description": "systemctl or service stop, disable or mask of auditd, rsyslog, syslog-ng, apparmor, firewalld, ufw, falco or the SIEM agent.",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "systemctl",
+        "service"
+       ]
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(?i)\\b(stop|disable|mask)\\b"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(?i)\\b(auditd|rsyslog|syslog-ng|apparmor|firewalld|ufw|falco|siem-agent|kavach)"
+      }
+     ]
+    },
+    "mitre": [
+     "T1562.001"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-012"
+    ],
+    "recommendation": "Confirm with the change record. If none, check what ran next on this host."
+   }
+  },
+  {
+   "uid": "custom:4f76e0fe",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Local account created",
+    "description": "useradd or adduser run by a person (a login session is recorded). Provisioning tools usually run without a login session, so they are not counted.",
+    "severity": 8,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "useradd",
+        "adduser"
+       ]
+      },
+      {
+       "field": "data.login_user",
+       "op": "exists"
+      }
+     ]
+    },
+    "mitre": [
+     "T1136.001"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-013"
+    ],
+    "recommendation": "Check that the account was requested. Review who ran it (login_user)."
+   }
+  },
+  {
+   "uid": "custom:e36ffc87",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "User added to a privileged group or given root's id",
+    "description": "usermod or gpasswd adding a user to sudo, wheel, admin or root, or useradd/usermod with -o -u 0 (a second account with root's id).",
+    "severity": 10,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "usermod",
+        "gpasswd",
+        "useradd",
+        "adduser"
+       ]
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "\\s(-aG|-Ga|-G|--groups)[ =]\\S*\\b(sudo|wheel|admin|root)\\b"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "\\s(-a|--add)\\s+\\S+\\s+(sudo|wheel|admin|root)\\b"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "\\s-o\\s+-u\\s*0\\b|\\s-u\\s*0\\s+-o\\b"
+      }
+     ]
+    },
+    "mitre": [
+     "T1098",
+     "T1136.001"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-014"
+    ],
+    "recommendation": "Confirm with the owner of the account and the change record."
+   }
+  },
+  {
+   "uid": "custom:54a85550",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "SSH authorized key added from the command line",
+    "description": "A shell or file tool whose command line names authorized_keys: how an attacker adds a key for later access. Key management tools do this too, so this is medium confidence.",
+    "severity": 9,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "authorized_keys"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "ash",
+        "ksh",
+        "tee",
+        "cp",
+        "mv",
+        "sed",
+        "ln",
+        "install"
+       ]
+      }
+     ]
+    },
+    "mitre": [
+     "T1098.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-015"
+    ],
+    "recommendation": "Check the key owner and that the user asked for it."
+   }
+  },
+  {
+   "uid": "custom:7361265f",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Setuid or setgid bit set",
+    "description": "chmod giving a file the setuid or setgid bit (u+s, g+s, or a numeric mode of 2xxx to 7xxx).",
+    "severity": 9,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "equals",
+       "value": "chmod"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(\\s[ugoa]*[+=][rwxXt]*s|\\s[2-7][0-7]{3}(\\s|$))"
+      }
+     ]
+    },
+    "mitre": [
+     "T1548.001"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-016"
+    ],
+    "recommendation": "Check which file it was and whether it is a known one."
+   }
+  },
+  {
+   "uid": "custom:60074784",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Password file read with a general tool",
+    "description": "cat, grep, cp, base64, python or a similar tool named together with /etc/shadow on its command line (reading the password hashes).",
+    "severity": 10,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "/etc/shadow"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "cat",
+        "less",
+        "more",
+        "head",
+        "tail",
+        "cp",
+        "scp",
+        "grep",
+        "awk",
+        "sed",
+        "strings",
+        "xxd",
+        "base64",
+        "python",
+        "python3",
+        "perl",
+        "ruby",
+        "tar",
+        "zip",
+        "unshadow"
+       ]
+      }
+     ]
+    },
+    "mitre": [
+     "T1003.008"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-017"
+    ],
+    "recommendation": "Confirm the user needed this. Password hashes may be exposed."
+   }
+  },
+  {
+   "uid": "custom:0a51303e",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Many reconnaissance commands in a short time by a logged-in user",
+    "description": "Eight or more commands such as whoami, id, uname, hostname, ifconfig, netstat, arp or route started within two minutes in one login session user on one host. Monitoring tools and some scripts also do this, so this is a low-severity indicator.",
+    "severity": 5,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.login_user",
+       "op": "exists"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "whoami",
+        "id",
+        "uname",
+        "hostname",
+        "ifconfig",
+        "netstat",
+        "arp",
+        "route",
+        "w",
+        "who",
+        "last",
+        "lsb_release",
+        "ss",
+        "ip"
+       ]
+      }
+     ]
+    },
+    "threshold": {
+     "count": 8,
+     "window_s": 120,
+     "group_by": [
+      "asset_id",
+      "data.login_user"
+     ]
+    },
+    "mitre": [
+     "T1033",
+     "T1082",
+     "T1016"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-018"
+    ],
+    "recommendation": "Look at the sequence on the process page; the order and what follows matter more than the count."
+   }
+  },
+  {
+   "uid": "custom:640b8183",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Web server account started a shell",
+    "description": "A shell was started by an account that runs a web server (www-data, apache, nginx, httpd, tomcat). That is the typical result of a web shell or a remote-code-execution flaw. Some applications call a shell for mail or image tools.",
+    "severity": 12,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "user",
+       "op": "in",
+       "value": [
+        "www-data",
+        "apache",
+        "nginx",
+        "httpd",
+        "tomcat",
+        "www",
+        "nobody"
+       ]
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "ash",
+        "ksh"
+       ]
+      }
+     ]
+    },
+    "exclude": [
+     [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "sendmail"
+      }
+     ]
+    ],
+    "mitre": [
+     "T1505.003",
+     "T1190",
+     "T1059.004"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-019"
+    ],
+    "recommendation": "Check the web server logs around this time and the file the shell was started from."
+   }
+  },
+  {
+   "uid": "custom:4e969241",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Scanning or password-guessing tool started",
+    "description": "nmap, masscan, hydra, medusa, ncrack, john, hashcat or sqlmap was started.",
+    "severity": 9,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "nmap",
+        "masscan",
+        "zmap",
+        "hydra",
+        "medusa",
+        "ncrack",
+        "john",
+        "hashcat",
+        "sqlmap"
+       ]
+      }
+     ]
+    },
+    "mitre": [
+     "T1046",
+     "T1110"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-020"
+    ],
+    "recommendation": "Confirm with the owner (security testing has to be authorised). If not expected, review what it was pointed at."
+   }
+  },
+  {
+   "uid": "custom:b8b277a9",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Tunnelling tool started",
+    "description": "chisel, ligolo, frpc, rathole, ngrok, gost or a similar tool that carries traffic through a tunnel.",
+    "severity": 10,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "chisel",
+        "ligolo",
+        "ligolo-ng",
+        "ligolo-agent",
+        "frpc",
+        "rathole",
+        "ngrok",
+        "gost",
+        "proxychains",
+        "proxychains4"
+       ]
+      }
+     ]
+    },
+    "mitre": [
+     "T1572"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-021"
+    ],
+    "recommendation": "Confirm with the owner. Check the connections of the same process."
+   }
+  },
+  {
+   "uid": "custom:0b315ebc",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Cryptocurrency miner command line",
+    "description": "A command line with a mining-pool address (stratum+tcp, stratum+ssl) or an xmrig option such as --donate-level.",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "stratum+tcp://"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "stratum+ssl://"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "--donate-level"
+      }
+     ]
+    },
+    "mitre": [
+     "T1496"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-022"
+    ],
+    "recommendation": "Find the file and parent, stop it through your normal process, and check how it got on the host."
+   }
+  },
+  {
+   "uid": "custom:0068bd15",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "nsenter entering the host's namespaces",
+    "description": "nsenter targeting pid 1 (the host's init), which moves a process from a container into the host's namespaces. Platform administrators also use it for debugging.",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "equals",
+       "value": "nsenter"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "\\s(-t|--target)[ =]1(\\s|$)"
+      }
+     ]
+    },
+    "mitre": [
+     "T1611"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-023"
+    ],
+    "recommendation": "Confirm with the platform team. Check which container or user ran it."
+   }
+  },
+  {
+   "uid": "custom:d621296b",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Kernel module loaded by a logged-in user",
+    "description": "insmod or modprobe run by a person (login session recorded). The system loads modules itself at boot without a login session, so those are not counted.",
+    "severity": 9,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "insmod",
+        "modprobe"
+       ]
+      },
+      {
+       "field": "data.login_user",
+       "op": "exists"
+      }
+     ]
+    },
+    "mitre": [
+     "T1547.006"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-024"
+    ],
+    "recommendation": "Check the module name and that it was requested; rootkits load as modules."
+   }
+  },
+  {
+   "uid": "custom:1c9aa974",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Dynamic linker preload set",
+    "description": "A command line that sets LD_PRELOAD, or touches /etc/ld.so.preload (loading a library into every program).",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "LD_PRELOAD="
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "ld.so.preload"
+      }
+     ]
+    },
+    "mitre": [
+     "T1574.006"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-025"
+    ],
+    "recommendation": "Look at the library. A rootkit is a real possibility; check the file integrity events for /etc/ld.so.preload."
+   }
+  },
+  {
+   "uid": "custom:700c3ae3",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Shell made an outbound connection",
+    "description": "A shell (bash, sh, dash, zsh) itself opened an outbound connection. A shell normally starts programs that connect; it does not connect itself unless it uses /dev/tcp.",
+    "severity": 11,
+    "families": [
+     "network.connection"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.direction",
+       "op": "equals",
+       "value": "outbound"
+      },
+      {
+       "field": "data.name",
+       "op": "in",
+       "value": [
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "ash",
+        "ksh"
+       ]
+      },
+      {
+       "field": "dst_ip",
+       "op": "not_cidr",
+       "value": [
+        "127.0.0.0/8",
+        "::1/128"
+       ]
+      }
+     ]
+    },
+    "mitre": [
+     "T1059.004",
+     "T1071"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-026"
+    ],
+    "recommendation": "Review the host's process tree around this time. It is the typical sign of a reverse shell."
+   }
+  },
+  {
+   "uid": "custom:9067cce1",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Program in a temporary directory made an outbound connection",
+    "description": "A program running from /tmp, /var/tmp or /dev/shm opened an outbound connection.",
+    "severity": 10,
+    "families": [
+     "network.connection"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.direction",
+       "op": "equals",
+       "value": "outbound"
+      },
+      {
+       "field": "dst_ip",
+       "op": "not_cidr",
+       "value": [
+        "127.0.0.0/8",
+        "::1/128"
+       ]
+      }
+     ],
+     "any": [
+      {
+       "field": "data.exe",
+       "op": "starts_with",
+       "value": "/tmp/"
+      },
+      {
+       "field": "data.exe",
+       "op": "starts_with",
+       "value": "/var/tmp/"
+      },
+      {
+       "field": "data.exe",
+       "op": "starts_with",
+       "value": "/dev/shm/"
+      }
+     ]
+    },
+    "mitre": [
+     "T1071",
+     "T1105"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-027"
+    ],
+    "recommendation": "Check what the file is and what started it."
+   }
+  },
+  {
+   "uid": "custom:902e419c",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Outbound connection to a common mining-pool or backdoor port",
+    "description": "An outbound connection to port 3333, 4444, 5555, 7777, 14444 or 45700. Port numbers alone prove little, so this is a low-confidence rule that helps when other signs are present.",
+    "severity": 7,
+    "families": [
+     "network.connection"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.direction",
+       "op": "equals",
+       "value": "outbound"
+      },
+      {
+       "field": "data.dst_port",
+       "op": "in",
+       "value": [
+        3333,
+        4444,
+        5555,
+        7777,
+        14444,
+        45700
+       ]
+      },
+      {
+       "field": "dst_ip",
+       "op": "not_cidr",
+       "value": [
+        "127.0.0.0/8",
+        "::1/128"
+       ]
+      }
+     ]
+    },
+    "mitre": [
+     "T1571",
+     "T1496"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-028"
+    ],
+    "recommendation": "Look at the program and address. Several unrelated products use these ports."
+   }
+  },
+  {
+   "uid": "custom:e4ee7e2b",
+   "folder": "EDR pack (Linux)",
+   "rule": {
+    "format": "kavach-custom-rule/1",
+    "name": "Privileged container started with the host mounted",
+    "description": "docker run with --privileged together with the host's root directory or the Docker socket mounted: a container with full access to the host.",
+    "severity": 11,
+    "families": [
+     "process"
+    ],
+    "match": {
+     "all": [
+      {
+       "field": "data.action",
+       "op": "equals",
+       "value": "start"
+      },
+      {
+       "field": "data.name",
+       "op": "equals",
+       "value": "docker"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "\\brun\\b"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "--privileged"
+      }
+     ],
+     "any": [
+      {
+       "field": "data.cmdline",
+       "op": "regex",
+       "value": "(-v|--volume)[ =]?/:"
+      },
+      {
+       "field": "data.cmdline",
+       "op": "contains",
+       "value": "/var/run/docker.sock"
+      }
+     ]
+    },
+    "mitre": [
+     "T1611"
+    ],
+    "groups": [
+     "kavach-edr-pack",
+     "edr-lin-029"
+    ],
+    "recommendation": "Confirm with the platform team which image and user. A privileged container with the host mounted can take over the host."
+   }
+  }
+ ]
+}

@@ -1,0 +1,167 @@
+{
+ "version": 1,
+ "note": "What UEBA can detect with the telemetry this system collects TODAY, and what it cannot. Single source for the API (/api/ueba/coverage), the console, docs/ueba.md and the tests that keep the engine in step with it. It lives with the API source because that is what the API image ships.",
+ "detections": [
+  {
+   "id": "failed_login_burst",
+   "title": "Burst of failed logins",
+   "entity": "user",
+   "unit": "15-minute bucket",
+   "signal": "events whose Wazuh rule group is authentication_failed or invalid_login (sshd, PAM, dropbear, web auth ...), grouped by the user the decoder extracted",
+   "needs": [
+    "siem.events.user",
+    "siem.events.rule_groups",
+    "siem.events.asset_id",
+    "heartbeat events (to know when the host was reporting)"
+   ],
+   "baseline": "failed logins per bucket for that user on that host, with a weekday/weekend x hour seasonality and shrinkage for thin cells",
+   "min_data": "UEBA_MIN_BUCKETS buckets (288 = 3 days) over UEBA_MIN_ACTIVE_DAYS days",
+   "anomaly_when": "count >= UEBA_FAILED_MIN_EVENTS and Poisson upper-tail probability < UEBA_TAIL_ALPHA and count > the entity's own p99",
+   "mitre": [
+    "T1110"
+   ],
+   "limits": [
+    "only users the decoder could extract: attempts against unknown accounts have no user and are not evaluated",
+    "a rule must exist for the service (the vendored ruleset covers sshd, PAM, dropbear, web)",
+    "Windows: failed logons (4625) are grouped by the native rules and can feed the failed-login burst, but ordinary successful logons (4624) carry no authentication_success group (only remote logons from public addresses do), so the new-source and unusual-hour detections see few Windows logins"
+   ]
+  },
+  {
+   "id": "new_login_source",
+   "title": "Successful login from a source address not seen before",
+   "entity": "user",
+   "unit": "source address",
+   "signal": "successful logins (rule group authentication_success) with a source address",
+   "needs": [
+    "siem.events.user",
+    "siem.events.src_ip",
+    "siem.events.rule_groups"
+   ],
+   "baseline": "the set of source addresses (and /24 or /64 networks) the account has logged in from, with counts and days",
+   "min_data": "UEBA_MIN_LOGINS successful logins over UEBA_MIN_ACTIVE_DAYS days, and no more than UEBA_MAX_KNOWN_SOURCES distinct sources",
+   "anomaly_when": "the address is not in the baseline; stronger when its network is also new and when it is a public address",
+   "mitre": [
+    "T1078"
+   ],
+   "limits": [
+    "this is a NEW ADDRESS, not a location: there is no GeoIP data, so impossible travel and country changes are NOT detected",
+    "NAT, VPN and DHCP make addresses change legitimately",
+    "accounts that log in from many places are reported as 'unpredictable', not evaluated",
+    "service accounts and shared accounts (configured) are not evaluated"
+   ]
+  },
+  {
+   "id": "unusual_login_hour",
+   "title": "Successful login at an hour the account does not normally use",
+   "entity": "user",
+   "unit": "login",
+   "signal": "successful logins by local hour of day (UEBA_LOCAL_UTC_OFFSET_MIN) and weekday/weekend",
+   "needs": [
+    "siem.events.user",
+    "siem.events.rule_groups",
+    "siem.events.ts"
+   ],
+   "baseline": "logins per local hour; the hours that cover 90% of the account's logins",
+   "min_data": "UEBA_MIN_LOGINS logins over UEBA_MIN_ACTIVE_DAYS days, concentrated in at most 14 hours",
+   "anomaly_when": "the hour and its neighbours hold less than 2% of the account's logins",
+   "mitre": [
+    "T1078"
+   ],
+   "limits": [
+    "one time zone per deployment (UEBA_LOCAL_UTC_OFFSET_MIN): users in other zones look unusual",
+    "shift workers and on-call staff are legitimate exceptions",
+    "accounts that log in around the clock are reported as 'unpredictable', not evaluated"
+   ]
+  },
+  {
+   "id": "rare_process",
+   "title": "Program new to a host and rare across the fleet",
+   "entity": "host",
+   "unit": "program name",
+   "signal": "process snapshots (siem.processes: name, executable path, user; the command line is NOT used)",
+   "needs": [
+    "siem.processes",
+    "siem.processes.name",
+    "siem.processes.exe"
+   ],
+   "baseline": "the program names seen on that host, and (when enough hosts exist) how many hosts run each name",
+   "min_data": "UEBA_PROCESS_MIN_SNAPSHOTS snapshots of the program, a host baseline with UEBA_MIN_ACTIVE_DAYS days (siem.processes keeps 7 days), and for a fleet signal UEBA_MIN_FLEET_HOSTS hosts",
+   "anomaly_when": "not seen on this host during the baseline, seen in enough snapshots to be more than a short-lived command, and running on at most UEBA_RARE_FLEET_PCT % of hosts (or the fleet is too small to say)",
+   "mitre": [
+    "T1059",
+    "T1036"
+   ],
+   "limits": [
+    "process data is a periodic snapshot: short-lived processes can be missed",
+    "baseline length is capped by the 7-day retention of siem.processes",
+    "software installs and updates create new names legitimately",
+    "command lines are not read, so a known program used in a new way is not detected"
+   ]
+  },
+  {
+   "id": "privilege_activity_spike",
+   "title": "Spike in privilege-related activity",
+   "entity": "user",
+   "unit": "15-minute bucket",
+   "signal": "events whose rule group is sudo, su, adduser or elevation_of_privilege",
+   "needs": [
+    "siem.events.user",
+    "siem.events.rule_groups"
+   ],
+   "baseline": "privilege events per bucket for that user on that host (same statistics as failed logins)",
+   "min_data": "same as failed_login_burst",
+   "anomaly_when": "count >= UEBA_PRIV_MIN_EVENTS and the same tail test as failed_login_burst",
+   "mitre": [
+    "T1548",
+    "T1136"
+   ],
+   "limits": [
+    "the vendored ruleset has few rules in these groups, so coverage is thin",
+    "privilege changes that produce no rule-matched event are invisible",
+    "a rename or an account created by automation looks like a new entity (cold start)"
+   ]
+  }
+ ],
+ "unsupported": [
+  {
+   "id": "impossible_travel",
+   "title": "Impossible travel / unusual country",
+   "needs": "IP geolocation (none is collected) and logon events with reliable timestamps per identity"
+  },
+  {
+   "id": "data_access_volume",
+   "title": "Unusual data access or download volume",
+   "needs": "file / database / object-store access logs with bytes and identity; FIM only records changes, not reads"
+  },
+  {
+   "id": "peer_group",
+   "title": "Deviation from a peer group",
+   "needs": "identity data: role, department, manager (no directory is connected)"
+  },
+  {
+   "id": "windows_logon",
+   "title": "Windows successful logons (complete coverage)",
+   "needs": "a rule group for every ordinary Windows logon (4624): the native rules mark only remote logons from public addresses as authentication_success, so most Windows successes are stored but not counted by UEBA"
+  },
+  {
+   "id": "cloud_saas_auth",
+   "title": "Cloud and SaaS sign-ins",
+   "needs": "identity-provider / cloud audit log collection (not collected)"
+  },
+  {
+   "id": "account_lifecycle",
+   "title": "Dormant account reactivation, privilege grants in a directory",
+   "needs": "directory or IAM change logs (not collected)"
+  },
+  {
+   "id": "network_exfiltration",
+   "title": "Unusual outbound volume",
+   "needs": "flow records with byte counts (siem.connections holds listeners and peers, not volumes)"
+  },
+  {
+   "id": "intent",
+   "title": "Insider intent or malicious activity",
+   "needs": "not inferable from telemetry; UEBA reports behaviour that differs from an entity's own history, nothing more"
+  }
+ ]
+}

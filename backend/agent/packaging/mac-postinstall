@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs as root at the end of the installer. A Mac that is already enrolled keeps its identity: refresh the service and restart. A new Mac needs a one-time token, which a package must never carry.
+if [ -s /var/lib/siem-agent/identity.json ]; then
+  sh /opt/siem-agent/install-macos.sh || echo "siem-agent: files installed, but the agent is not confirmed healthy. Run: sudo /usr/local/sbin/siem-agent-enroll" >&2
+else
+  echo "siem-agent: installed but NOT enrolled yet. Next, in Terminal:"
+  echo "  sudo SIEM_ENROLL_TOKEN=<token from the console> /usr/local/sbin/siem-agent-enroll --server https://<server>:8482 --ca /path/to/server-ca.pem"
+fi
+exit 0

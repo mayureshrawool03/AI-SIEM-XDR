@@ -1,0 +1,5 @@
+{
+  "title": "Endpoint telemetry (Linux auditd)",
+  "description": "Switches on the auditd reader: process starts and outbound connections from the Linux audit log. The audit rules (agent/auditd/kavach-edr.rules) must already be deployed on the host: the agent reads what auditd writes and changes nothing. Raises event volume considerably: enable on a few hosts first.",
+  "config": { "collectors": { "auditd": { "enabled": true } } }
+}

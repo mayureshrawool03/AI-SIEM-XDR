@@ -1,0 +1,61 @@
+# Beta, untested against a live cluster. Create the secret first:
+#   kubectl -n siem create secret generic k8s-collector --from-literal=token=<enrollment token> --from-file=ca.pem
+apiVersion: v1
+kind: Namespace
+metadata: { name: siem }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: siem-collector, namespace: siem }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: siem-collector-read }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, daemonsets, statefulsets]
+    verbs: [get, list]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: siem-collector-read }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: siem-collector-read }
+subjects: [{ kind: ServiceAccount, name: siem-collector, namespace: siem }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: k8s-collector, namespace: siem }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: k8s-collector } }
+  template:
+    metadata: { labels: { app: k8s-collector } }
+    spec:
+      serviceAccountName: siem-collector
+      hostAliases:
+        - ip: "10.40.100.171"
+          hostnames: ["agents.kavach.example.com"]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: collector
+          image: registry.example.com/utility/kavach/kavach-backend:latest  
+          workingDir: /srv/collectors
+          command: ["/usr/local/bin/python3.12", "k8s_collector.py"]
+          env:
+            - { name: INGEST_URL, value: "https://agents.kavach.example.com:8482" }
+            - { name: K8S_CLUSTER_NAME, value: "k8s-kairo-master-01" }
+            - { name: COLLECTOR_ENROLL_TOKEN, valueFrom: { secretKeyRef: { name: k8s-collector, key: token } } }
+          volumeMounts:
+            - { name: ca, mountPath: /certs, readOnly: true }
+            - { name: data, mountPath: /data }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { limits: { memory: 192Mi, cpu: 200m } }
+      volumes:
+        - { name: ca, secret: { secretName: k8s-collector, items: [{ key: ca.pem, path: ca.pem }] } }
+        - { name: data, emptyDir: {} }   # identity is lost on pod restart: use a PVC and a multi-use token for real deployments

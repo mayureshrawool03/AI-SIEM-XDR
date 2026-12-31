@@ -1,0 +1,28 @@
+[Unit]
+Description=SIEM/XDR monitoring agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=siem-agent
+Group=siem-agent
+# install.sh keeps only the groups this host has
+SupplementaryGroups=adm systemd-journal
+ExecStart=/usr/bin/python3 /opt/siem-agent/siem_agent.py --config /etc/siem-agent/config.json
+Restart=always
+RestartSec=10
+# the agent flushes its buffer to disk on SIGTERM; give it time before systemd kills it
+TimeoutStopSec=30
+# Least privilege: read any file for hashing (FIM of root-only files) but nothing else.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/siem-agent
+ProtectHome=read-only
+PrivateTmp=yes
+MemoryMax=128M
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

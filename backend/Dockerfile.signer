@@ -1,0 +1,50 @@
+# syntax=docker/dockerfile:1
+# Registry URL (Tag): registry.example.com/utility/kavach/kavach-signer
+# Build (needs BuildKit; the key is read from your machine and never stored in the image): docker build --secret id=gitkey,src=system-files/id_rsa -f Dockerfile.signer -t registry.example.com/utility/kavach/kavach-signer:<tag> .
+# Response-command signer (HTTP :8095, docs/response-channel-design.md). Its OWN image: the signing library is not in any other image, and the signing key is mounted only here (a Secret, k8s/kavach/13-signer.yaml).
+# Env from the Deployment: SIGNER_TOKEN, SIGNER_KEY_FILE, SIGNER_LEDGER, RESPONSE_DISPATCH_ENABLED, CLICKHOUSE_URL, CH_SIGNER_USER/PASSWORD, SIGNER_INGEST_URL/TOKEN.
+FROM ubuntu:24.04
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/srv \
+    PIP_NO_CACHE_DIR=1
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3 \
+        python3-pip \
+        git \
+        openssh-client \
+        ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+# the Ubuntu base image only has python3; give the services a plain `python` too
+RUN ln -sf "$(command -v python3)" /usr/local/bin/python
+RUN mkdir -p /root/.ssh && \
+    chmod 700 /root/.ssh && \
+    touch /root/.ssh/known_hosts && \
+    ssh-keyscan -T 10 bitbucket.org ssh.bitbucket.org >> /root/.ssh/known_hosts && \
+    chmod 600 /root/.ssh/known_hosts
+WORKDIR /srv
+# pinned in the repository: services/signer/requirements.txt (cryptography, requests)
+COPY dev-files/signer-requirements.txt /srv/requirements.txt
+# python3 -m pip: install into the SAME interpreter that runs the service (a bare `pip` can belong to a different Python)
+RUN python3 -m pip install --no-cache-dir --break-system-packages -r /srv/requirements.txt
+# Changing this value forces a fresh clone (without it Docker reuses the cached clone and the image keeps OLD code):
+#   docker build --build-arg CACHEBUST=$(date +%s) ...
+ARG CACHEBUST=1
+# The key is mounted for this ONE step as a BuildKit secret: it is not written to any image layer.
+RUN --mount=type=secret,id=gitkey,required=true \
+    GIT_SSH_COMMAND="ssh -i /run/secrets/gitkey -o IdentitiesOnly=yes" \
+    git clone --depth 1 --branch beta \
+    git@ssh.bitbucket.org:CHANGE-ME/kavach-backend.git \
+    /tmp/kavach-backend
+RUN cp -r /tmp/kavach-backend/services/common /srv/common && \
+    python3 -m pip install --no-cache-dir --break-system-packages /srv/common && \
+    cp -r /tmp/kavach-backend/services/signer /srv/signer && \
+    rm -rf /tmp/kavach-backend
+RUN useradd --system --uid 10001 --no-create-home sentinel && \
+    mkdir -p /var/lib/signer && \
+    chown -R sentinel:sentinel /srv /var/lib/signer
+USER sentinel
+WORKDIR /srv/signer
+EXPOSE 8095
+CMD ["python3", "signer_app.py"]

@@ -1,0 +1,135 @@
+# Automatic vulnerability-data importer (docs/vulnerability-feed.md): imports CVE advisories (OSV: Debian, Ubuntu, Red Hat, Alma, Rocky, Alpine, PyPI, npm),
+# Debian/Ubuntu package indexes, Windows OS builds (Microsoft MSRC) and macOS versions (NVD) for the hosts that report them, on startup and then on a schedule,
+# and writes them to the EXTERNAL ClickHouse as the least-privilege user siem_feeds.
+# Prerequisites (README.md, "Automatic vulnerability data"): migrations 010-012 applied, grants/feeds.grant.sql run, secret `siem-feeds` created, image rebuilt with feeds + gpgv.
+# EXACTLY ONE replica: a lease in ClickHouse stops two workers importing at once, but a second one gains nothing. Recreate = no overlap during a rollout.
+# Set FEEDS_ENABLED to "false" and re-apply to stop all downloads and writes (the worker idles and reports "Automatic import off").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: feeds-config
+  namespace: kavach
+data:
+  FEEDS_ENABLED: "true"
+  FEEDS_CVE_INTERVAL_H: "24"
+  FEEDS_INDEX_INTERVAL_H: "24"
+  FEEDS_STARTUP_DELAY_S: "30"
+  FEEDS_TICK_S: "60"
+  FEEDS_JITTER: "0.2"
+  FEEDS_JOB_TIMEOUT_S: "3600"
+  FEEDS_RETRY_BASE_S: "300"
+  FEEDS_RETRY_MAX_S: "21600"
+  FEEDS_LOCK_TTL_S: "900"
+  # empty = every distribution the hosts report; e.g. "ubuntu:22.04,debian:12" to import only those
+  FEED_DISTROS: ""
+  FEED_ARCHES: ""
+  FEED_MAX_MB: "2048"
+  FEED_VERIFY_GPG: "require"
+  FEED_UPSTREAM_MAX_AGE_DAYS: "14"
+  # Windows OS builds (Microsoft MSRC): months of security updates read on the first import
+  FEED_MSRC_MONTHS: "24"
+  # macOS (NVD): a full pull this often, incremental in between
+  FEED_NVD_FULL_RESYNC_DAYS: "7"
+  # Internal mirrors (air-gapped / proxy): add the keys below.
+  # FEED_OSV_BASE: "https://mirror.example/osv"
+  # FEED_UBUNTU_MIRROR: "https://mirror.example/ubuntu"
+  # FEED_DEBIAN_MIRROR: "https://mirror.example/debian"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: feeds-worker
+  namespace: kavach
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: feeds-worker
+  template:
+    metadata:
+      labels:
+        app: feeds-worker
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: feeds-worker
+          image: __REGISTRY__/kavach-backend:__TAG__
+          workingDir: /srv/feeds
+          command:
+            - /usr/local/bin/python3.12
+            - feedctl.py
+            - worker
+          envFrom:
+            - configMapRef:
+                name: feeds-config
+            # Credentials of automatic THREAT-INTELLIGENCE feeds (docs/threat-intel.md). One key per feed, named TI_FEED_<NAME>; an administrator names the key in the feed settings and the console stores only that
+            # name, never the value. Create it with:  kubectl -n kavach create secret generic siem-ti-feeds --from-literal=TI_FEED_ABUSECH='<key>'  (then restart this deployment). Optional: no secret, no credentials.
+            - secretRef:
+                name: siem-ti-feeds
+                optional: true
+          env:
+            - name: CLICKHOUSE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: siem-config
+                  key: CLICKHOUSE_URL
+            - name: CH_FEEDS_USER
+              value: siem_feeds
+            - name: CH_FEEDS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: siem-feeds
+                  key: CH_FEEDS_PASSWORD
+            - name: FEED_TMP_DIR
+              value: /data/tmp
+            # Optional NVD API key (higher rate limit for macOS data). Without it the worker still works, with slower pacing.
+            # Add it to the same secret:  kubectl -n kavach patch secret siem-feeds --type merge -p '{"stringData":{"NVD_API_KEY":"<key>"}}'
+            - name: NVD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: siem-feeds
+                  key: NVD_API_KEY
+                  optional: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data/tmp
+          # Memory: imports stream; the peaks are one Packages index and one Microsoft monthly update document (parsed one vulnerability at a time but held as text).
+          # Not measured on a live import: watch `kubectl -n kavach top pod -l app=feeds-worker` during the first run.
+          # Ephemeral storage: one OSV dump at a time (Ubuntu ~820 MB, npm ~220 MB) in /data/tmp; the emptyDir limit below must stay above FEED_MAX_MB.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 1Gi
+            limits:
+              memory: 1Gi
+              ephemeral-storage: 3Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          # No probes: the worker writes a heartbeat row to ClickHouse every FEEDS_TICK_S and the console shows "Importer not running" when it stops.
+          # A crashed process is restarted by Kubernetes.
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: data
+          emptyDir:
+            sizeLimit: 3Gi

@@ -1,0 +1,76 @@
+# Enrolls Linux hosts (and Macs managed by Ansible) with a limited group token. Hosts that already have an agent are skipped, so it is safe to run again.
+#
+#   export KAVACH_ENROLL_TOKEN="$(python3 scripts/rollout.py --console https://siem.example.com --user admin token --devices 25 --hours 4 --label 'ansible rollout')"
+#   ansible-playbook -i inventory.ini scripts/ansible/enroll.yml -e kavach_kit="$PWD/dist/siem-enroll-kit.tar.gz"
+#   python3 scripts/rollout.py --console https://siem.example.com --user admin revoke t-........      # the id printed when the token was made
+#
+# The token comes from the environment of the machine running Ansible, never from a file in the repository. no_log keeps it out of Ansible's output and logs.
+# While the install task runs, a root user on the target host can see it in that process's environment.
+- name: Enroll devices in KAVACH
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 10                  # also keeps the registration requests under the server's per-address limit
+  vars:
+    kavach_kit: "{{ playbook_dir }}/../../dist/siem-enroll-kit.tar.gz"
+  tasks:
+    - name: Check for an installed agent
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/siem-agent
+        - /var/lib/siem-agent
+        - /opt/siem-agent
+        - /Library/LaunchDaemons/com.siem.agent.plist
+      register: kavach_existing
+
+    - name: Skip hosts that already have an agent
+      ansible.builtin.meta: end_host
+      when: kavach_existing.results | selectattr('stat.exists') | list | length > 0
+
+    - name: Stop when no token was provided
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'KAVACH_ENROLL_TOKEN') | length > 0
+        fail_msg: "Set KAVACH_ENROLL_TOKEN on the machine that runs Ansible (see the top of this file)."
+        quiet: true
+
+    - name: Install the agent
+      block:
+        - name: Make a root-only folder for the kit
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: kavach-kit-
+          register: kavach_dir
+
+        - name: Copy the kit
+          ansible.builtin.copy:
+            src: "{{ kavach_kit }}"
+            dest: "{{ kavach_dir.path }}/kit.tar.gz"
+            mode: "0600"
+
+        # plain tar: Ansible's unarchive module needs GNU tar, which a Mac does not have
+        - name: Unpack the kit
+          ansible.builtin.command: tar xzf {{ kavach_dir.path }}/kit.tar.gz -C {{ kavach_dir.path }}
+          changed_when: true
+
+        - name: Enroll
+          ansible.builtin.command: sh {{ kavach_dir.path }}/siem-enroll-kit/enroll.sh
+          environment:
+            SIEM_ENROLL_TOKEN: "{{ lookup('ansible.builtin.env', 'KAVACH_ENROLL_TOKEN') }}"
+          register: kavach_result
+          no_log: true
+          failed_when: false
+
+        - name: Report a failed enrollment without showing the token
+          ansible.builtin.fail:
+            msg: >-
+              Enrollment failed (exit {{ kavach_result.rc }}):
+              {{ ((kavach_result.stdout_lines + kavach_result.stderr_lines)[-4:] | join(' | '))
+                 | replace(lookup('ansible.builtin.env', 'KAVACH_ENROLL_TOKEN'), '[token]') }}
+          when: kavach_result.rc != 0
+      always:
+        - name: Remove the kit
+          ansible.builtin.file:
+            path: "{{ kavach_dir.path }}"
+            state: absent
+          when: kavach_dir.path is defined

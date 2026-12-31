@@ -1,0 +1,26 @@
+# Only for running ClickHouse INSIDE the cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: clickhouse, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: clickhouse } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: api } } }, { podSelector: { matchLabels: { app: processor } } }, { podSelector: { matchLabels: { app: writer } } }, { podSelector: { matchLabels: { app: ai } } }, { podSelector: { matchLabels: { app: migrate } } }]
+      ports: [{ port: 8123 }]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: migrate, namespace: siem }
+spec:
+  podSelector: { matchLabels: { app: migrate } }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: clickhouse } } }]
+      ports: [{ port: 8123 }]

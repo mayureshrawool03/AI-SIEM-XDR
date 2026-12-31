@@ -1,0 +1,12 @@
+{
+  "server": "https://ingest.example.internal:8482",
+  "ca_file": "/etc/kavach-responder/ca.pem",
+  "state_dir": "/var/lib/kavach-responder",
+  "pinned_keys": [
+    {"key_id": "PASTE-key_id-PRINTED-BY-genkey.py", "public_b64": "PASTE-public_b64-PRINTED-BY-genkey.py"}
+  ],
+  "enabled_actions": [],
+  "allowed_sections": ["processes", "sockets", "logins", "scheduled", "accounts", "ssh_keys", "tmp"],
+  "poll_interval_s": 15,
+  "max_rows_per_section": 2000
+}

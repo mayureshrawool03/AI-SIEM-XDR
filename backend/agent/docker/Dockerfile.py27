@@ -1,0 +1,9 @@
+# Legacy demo: the SAME agent file on Python 2.7.18 (OpenSSL 1.1.1 -> TLS 1.2 + hostname verification available).
+# python:2.7 is end-of-life; use only to prove legacy compatibility.
+FROM python:2.7.18-slim-buster
+ENV PYTHONUNBUFFERED=1
+RUN useradd -r -u 10001 -m siem && mkdir -p /data /srv/agent && chown siem /data
+COPY backend/agent /srv/agent
+USER siem
+WORKDIR /srv/agent
+CMD ["sh", "/srv/agent/docker/entrypoint.sh"]

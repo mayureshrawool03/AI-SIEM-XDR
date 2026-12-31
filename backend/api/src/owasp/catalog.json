@@ -1,0 +1,707 @@
+{
+ "schema": 2,
+ "about": "Which evidence supports which OWASP Top 10 category. See docs/owasp-mapping.md before editing.",
+ "edition": {
+  "id": "2025",
+  "name": "OWASP Top 10:2025",
+  "url": "https://top10.owasp.org/2025",
+  "categories": [
+   {
+    "id": "A01",
+    "name": "Broken Access Control",
+    "url": "https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/",
+    "investigate": [
+     "Check which account or subject was allowed access and whether it should have it.",
+     "Review role bindings and permissions behind the linked records."
+    ],
+    "remediate": [
+     "Grant only the access that is needed; remove anonymous and wildcard grants.",
+     "Deny by default and review privileged bindings regularly."
+    ],
+    "not_visible": "Application authorisation (who may see or change which records) is not observed. Only cluster permissions and related cluster events are."
+   },
+   {
+    "id": "A02",
+    "name": "Security Misconfiguration",
+    "url": "https://top10.owasp.org/2025/A02_2025-Security_Misconfiguration/",
+    "investigate": [
+     "Confirm which workload or host the setting belongs to and whether it is intended.",
+     "Compare with the deployment source (manifest, compose file, host build)."
+    ],
+    "remediate": [
+     "Change the setting at its deployment source, test, redeploy and confirm the check no longer fails.",
+     "Close or restrict services that need not be reachable."
+    ],
+    "not_visible": "Web server, framework, cloud and application settings are not assessed. Only the listed Docker and Kubernetes checks, listening ports and file permissions are."
+   },
+   {
+    "id": "A03",
+    "name": "Software Supply Chain Failures",
+    "url": "https://top10.owasp.org/2025/A03_2025-Software_Supply_Chain_Failures/",
+    "investigate": [
+     "Confirm the installed version and whether the software is running and reachable.",
+     "Check the vendor advisory for exploitation conditions."
+    ],
+    "remediate": [
+     "Update to a fixed version after testing; restart what loads it.",
+     "Keep an inventory of components and remove unused ones."
+    ],
+    "not_visible": "Only packages in a host or container-image inventory that match the loaded vulnerability feed are visible. Application build dependencies and build pipelines are not inspected unless they appear in that inventory."
+   },
+   {
+    "id": "A04",
+    "name": "Cryptographic Failures",
+    "url": "https://top10.owasp.org/2025/A04_2025-Cryptographic_Failures/",
+    "investigate": [
+     "Find which clients use the service and whether data or credentials cross the network in clear text."
+    ],
+    "remediate": [
+     "Use the encrypted form of the protocol and close the clear-text port."
+    ],
+    "not_visible": "TLS versions, certificates, stored-data encryption, key handling and password hashing are not inspected. Only clear-text services that are listening are."
+   },
+   {
+    "id": "A05",
+    "name": "Injection",
+    "url": "https://top10.owasp.org/2025/A05_2025-Injection/",
+    "investigate": [
+     "Open the matching web log events: which URL, parameter and source address.",
+     "Check the application log and database log for the same time. A matching request does not show that it worked."
+    ],
+    "remediate": [
+     "Use parameterised queries, output encoding and input validation in the affected application.",
+     "Patch the component the request targeted; consider a web application firewall rule."
+    ],
+    "not_visible": "Application code is not scanned. Only requests that appear in collected web server logs and match a rule are visible. A match is an attempt, not a proven weakness."
+   },
+   {
+    "id": "A06",
+    "name": "Insecure Design",
+    "url": "https://top10.owasp.org/2025/A06_2025-Insecure_Design/",
+    "investigate": [
+     "Review the design with threat modelling; telemetry cannot show this category."
+    ],
+    "remediate": [
+     "Add threat modelling and secure design review to your development process."
+    ],
+    "not_visible": "Design weaknesses cannot be observed from host, log or configuration telemetry."
+   },
+   {
+    "id": "A07",
+    "name": "Authentication Failures",
+    "url": "https://top10.owasp.org/2025/A07_2025-Authentication_Failures/",
+    "investigate": [
+     "Look for a successful sign-in by the same account or from the same source around the failures.",
+     "Ask the account owner whether the attempts are theirs."
+    ],
+    "remediate": [
+     "Require multi-factor authentication or keys, add rate limiting or lockout, and restrict remote sign-in."
+    ],
+    "not_visible": "Application login, session and password-policy behaviour is not observed. Only operating-system and service authentication logs are."
+   },
+   {
+    "id": "A08",
+    "name": "Software or Data Integrity Failures",
+    "url": "https://top10.owasp.org/2025/A08_2025-Software_or_Data_Integrity_Failures/",
+    "investigate": [
+     "Compare the change with approved changes and package updates at the same time.",
+     "Check where downloaded code came from and whether it was verified."
+    ],
+    "remediate": [
+     "Verify signatures and digests for code and images; restore unauthorised changes."
+    ],
+    "not_visible": "Signature verification, CI/CD integrity and deserialisation are not observed."
+   },
+   {
+    "id": "A09",
+    "name": "Security Logging and Alerting Failures",
+    "url": "https://top10.owasp.org/2025/A09_2025-Security_Logging_and_Alerting_Failures/",
+    "investigate": [
+     "Find why records are missing or were cleared, and what happened during the gap."
+    ],
+    "remediate": [
+     "Restore collection, protect and forward logs centrally, and alert on gaps."
+    ],
+    "not_visible": "Whether your applications log security events, and whether anyone is alerted on them, is not observed. Only gaps in what this platform receives and log-tampering detections are."
+   },
+   {
+    "id": "A10",
+    "name": "Mishandling of Exceptional Conditions",
+    "url": "https://top10.owasp.org/2025/A10_2025-Mishandling_of_Exceptional_Conditions/",
+    "investigate": [
+     "Open the server errors and the application log for the same time."
+    ],
+    "remediate": [
+     "Handle errors centrally, fail closed, and do not return internal detail."
+    ],
+    "not_visible": "Application exception handling is not inspected. Only server error responses in web logs are."
+   }
+  ]
+ },
+ "telemetry": {
+  "web_logs": {
+   "label": "Web server access logs",
+   "enable": "Collect the web server's access log with the agent.",
+   "stale_hours": 24
+  },
+  "auth_logs": {
+   "label": "Authentication logs",
+   "enable": "Collect operating-system and SSH authentication logs.",
+   "stale_hours": 24
+  },
+  "host_logs": {
+   "label": "Host logs",
+   "enable": "Collect system and security logs with the agent.",
+   "stale_hours": 24
+  },
+  "k8s_audit": {
+   "label": "Kubernetes audit events",
+   "enable": "Send the Kubernetes audit webhook to the collector.",
+   "stale_hours": 24
+  },
+  "k8s_inventory": {
+   "label": "Kubernetes inventory and permissions",
+   "enable": "Run the Kubernetes collector.",
+   "stale_hours": 24
+  },
+  "container_inventory": {
+   "label": "Container configuration",
+   "enable": "Run the Docker collector.",
+   "stale_hours": 24
+  },
+  "container_runtime": {
+   "label": "Container runtime events",
+   "enable": "Run the Docker collector.",
+   "stale_hours": 72
+  },
+  "file_integrity": {
+   "label": "File integrity monitoring",
+   "enable": "Enable file integrity monitoring in the agent."
+  },
+  "software_inventory": {
+   "label": "Software inventory matched against a vulnerability feed",
+   "enable": "Send inventory from agents and import a vulnerability feed.",
+   "stale_hours": 48
+  },
+  "listening_ports": {
+   "label": "Listening ports (snapshot in the last 24 hours)",
+   "enable": "Enable process and network snapshots in the agent.",
+   "stale_hours": 6
+  },
+  "agent_status": {
+   "label": "Enrolled hosts and agent health",
+   "enable": "Enroll agents.",
+   "stale_hours": 1
+  },
+  "ueba": {
+   "label": "User and entity behaviour analysis (UEBA)",
+   "enable": "Set UEBA_MODE to shadow or alerts and let baselines build.",
+   "stale_hours": 24
+  }
+ },
+ "mappings": [
+  {
+   "id": "web-sql-injection",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31103",
+     "wazuh-31109",
+     "wazuh-31152",
+     "wazuh-31164",
+     "wazuh-31165",
+     "wazuh-31170",
+     "wazuh-31171"
+    ]
+   },
+   "category": "A05",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "web_logs"
+   ],
+   "rationale": "The rule matches SQL injection patterns in a web request. It shows an attempt, not that the application is injectable."
+  },
+  {
+   "id": "web-xss",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31105",
+     "wazuh-31154"
+    ]
+   },
+   "category": "A05",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "web_logs"
+   ],
+   "rationale": "The rule matches cross-site scripting patterns in a web request. It shows an attempt."
+  },
+  {
+   "id": "web-command-injection",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31166",
+     "wazuh-31167",
+     "wazuh-31168",
+     "wazuh-31169"
+    ]
+   },
+   "category": "A05",
+   "relation": "direct",
+   "confidence": "medium",
+   "telemetry": [
+    "web_logs"
+   ],
+   "rationale": "The rule matches a Shellshock request, an attempt to inject operating-system commands."
+  },
+  {
+   "id": "web-server-errors",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31120",
+     "wazuh-31122",
+     "wazuh-31162"
+    ]
+   },
+   "category": "A10",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "web_logs"
+   ],
+   "rationale": "The web server returned internal errors. They may come from unhandled conditions; the log does not show how they were handled."
+  },
+  {
+   "id": "auth-repeated-failures",
+   "source": "alerts",
+   "match": {
+    "groups": [
+     "authentication_failures"
+    ]
+   },
+   "category": "A07",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "auth_logs"
+   ],
+   "rationale": "Repeated sign-in failures show guessing-like activity. They do not show that authentication is weak or was bypassed."
+  },
+  {
+   "id": "auth-failure",
+   "source": "alerts",
+   "match": {
+    "groups": [
+     "authentication_failed",
+     "invalid_login"
+    ]
+   },
+   "category": "A07",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "auth_logs"
+   ],
+   "rationale": "A failed sign-in. It is often a mistake; on its own it shows little."
+  },
+  {
+   "id": "auth-brute-force-technique",
+   "source": "alerts",
+   "match": {
+    "mitre": [
+     "T1110"
+    ]
+   },
+   "category": "A07",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "auth_logs"
+   ],
+   "rationale": "The rule records ATT&CK T1110 (brute force)."
+  },
+  {
+   "id": "ueba-failed-login-burst",
+   "source": "ueba",
+   "match": {
+    "detections": [
+     "failed_login_burst"
+    ]
+   },
+   "category": "A07",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "ueba"
+   ],
+   "rationale": "Failed sign-ins far above this account's own baseline."
+  },
+  {
+   "id": "k8s-anonymous-request",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-k8s-101"
+    ]
+   },
+   "category": "A01",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "k8s_audit"
+   ],
+   "rationale": "An anonymous request to the cluster API succeeded."
+  },
+  {
+   "id": "k8s-rbac-anonymous",
+   "source": "config",
+   "match": {
+    "check_ids": [
+     "K8S-RBAC-005"
+    ]
+   },
+   "category": "A01",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "k8s_inventory"
+   ],
+   "rationale": "A role is granted to anonymous or unauthenticated subjects."
+  },
+  {
+   "id": "k8s-rbac-broad",
+   "source": "config",
+   "match": {
+    "check_ids": [
+     "K8S-RBAC-001",
+     "K8S-RBAC-002",
+     "K8S-RBAC-003",
+     "K8S-RBAC-004"
+    ]
+   },
+   "category": "A01",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "k8s_inventory"
+   ],
+   "rationale": "A broad permission. It may be intended; whether it is excessive needs a person's judgement."
+  },
+  {
+   "id": "workload-isolation",
+   "source": "config",
+   "match": {
+    "check_ids": [
+     "CTR-001",
+     "CTR-002",
+     "CTR-003",
+     "CTR-004",
+     "CTR-005",
+     "CTR-006",
+     "CTR-007"
+    ]
+   },
+   "category": "A02",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "container_inventory"
+   ],
+   "rationale": "The check found an insecure container setting."
+  },
+  {
+   "id": "k8s-workload-settings",
+   "source": "config",
+   "match": {
+    "check_ids": [
+     "K8S-001",
+     "K8S-002",
+     "K8S-003",
+     "K8S-004",
+     "K8S-005",
+     "K8S-006"
+    ]
+   },
+   "category": "A02",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "k8s_inventory"
+   ],
+   "rationale": "The check found an insecure Kubernetes workload setting."
+  },
+  {
+   "id": "privileged-container-start",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-ctr-100"
+    ]
+   },
+   "category": "A02",
+   "relation": "direct",
+   "confidence": "medium",
+   "telemetry": [
+    "container_runtime"
+   ],
+   "rationale": "A privileged container was started."
+  },
+  {
+   "id": "world-writable-file",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-fim-102"
+    ]
+   },
+   "category": "A02",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "file_integrity"
+   ],
+   "rationale": "A monitored file became writable by everyone."
+  },
+  {
+   "id": "unpinned-image-container",
+   "source": "config",
+   "match": {
+    "check_ids": [
+     "CTR-008"
+    ]
+   },
+   "category": "A03",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "container_inventory"
+   ],
+   "rationale": "A mutable image tag means the code that runs can change without notice."
+  },
+  {
+   "id": "unpinned-image-k8s",
+   "source": "config",
+   "match": {
+    "check_ids": [
+     "K8S-007"
+    ]
+   },
+   "category": "A03",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "k8s_inventory"
+   ],
+   "rationale": "A mutable image tag means the code that runs can change without notice."
+  },
+  {
+   "id": "vulnerable-component",
+   "source": "vulnerabilities",
+   "match": {
+    "all": true
+   },
+   "category": "A03",
+   "relation": "direct",
+   "confidence": "high",
+   "telemetry": [
+    "software_inventory"
+   ],
+   "rationale": "An installed component matches a known vulnerability. It does not show that an application is exposed."
+  },
+  {
+   "id": "exposed-cleartext-service",
+   "source": "ports",
+   "match": {
+    "ports": [
+     20,
+     21,
+     23,
+     110,
+     161,
+     514
+    ]
+   },
+   "category": "A04",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "listening_ports"
+   ],
+   "rationale": "A service that commonly sends data or credentials in clear text is listening beyond the host. The traffic itself is not inspected."
+  },
+  {
+   "id": "exposed-risky-service",
+   "source": "ports",
+   "match": {
+    "ports": [
+     69,
+     111,
+     135,
+     137,
+     139,
+     445,
+     2375,
+     3389
+    ]
+   },
+   "category": "A02",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "listening_ports"
+   ],
+   "rationale": "A service the port reference advises closing is listening beyond the host. Firewalls are not known."
+  },
+  {
+   "id": "critical-file-changed",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-fim-100"
+    ]
+   },
+   "category": "A08",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "file_integrity"
+   ],
+   "rationale": "A sensitive file changed. Whether the change was authorised or verified is not known."
+  },
+  {
+   "id": "container-download-execute",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-ctr-102"
+    ]
+   },
+   "category": "A08",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "container_runtime"
+   ],
+   "rationale": "Code was downloaded and run directly inside a container, a pattern that skips integrity checks."
+  },
+  {
+   "id": "log-cleared",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-593",
+     "sx-win-150"
+    ]
+   },
+   "category": "A09",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "host_logs"
+   ],
+   "rationale": "An event log was cleared, which removes the records needed to detect and investigate."
+  },
+  {
+   "id": "audit-policy-changed",
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-win-145"
+    ]
+   },
+   "category": "A09",
+   "relation": "inferred",
+   "confidence": "low",
+   "telemetry": [
+    "host_logs"
+   ],
+   "rationale": "The audit policy changed, which can reduce what is recorded."
+  },
+  {
+   "id": "monitoring-gap",
+   "source": "agent_health",
+   "match": {
+    "all": true
+   },
+   "category": "A09",
+   "relation": "inferred",
+   "confidence": "medium",
+   "telemetry": [
+    "agent_status"
+   ],
+   "rationale": "This platform is not receiving some records from the host. It says nothing about application logging."
+  }
+ ],
+ "unmapped": [
+  {
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31104",
+     "wazuh-31153"
+    ]
+   },
+   "reason": "The rule's pattern list mixes several attack types; the record does not say which one matched."
+  },
+  {
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31106"
+    ]
+   },
+   "reason": "A web attack pattern with a 200 reply. The type is not identified, and a 200 reply does not prove success."
+  },
+  {
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "wazuh-31101",
+     "wazuh-31151",
+     "wazuh-31161",
+     "wazuh-31163",
+     "wazuh-31115"
+    ]
+   },
+   "reason": "Error volume, probing or an unusual request size does not identify a weakness category."
+  },
+  {
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-k8s-104"
+    ],
+    "groups": [
+     "access_denied"
+    ]
+   },
+   "reason": "Access was denied: the control worked. This is not evidence of broken access control."
+  },
+  {
+   "source": "alerts",
+   "match": {
+    "rule_ids": [
+     "sx-ioc-100"
+    ]
+   },
+   "reason": "A threat-feed match says what was contacted, not which application weakness exists."
+  },
+  {
+   "source": "ueba",
+   "match": {
+    "detections": [
+     "new_login_source",
+     "unusual_login_hour",
+     "rare_process",
+     "privilege_activity_spike"
+    ]
+   },
+   "reason": "An unusual behaviour does not identify a weakness category."
+  }
+ ]
+}

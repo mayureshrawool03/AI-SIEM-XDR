@@ -1,0 +1,70 @@
+# Non-secret settings (mirrors .env.example). Secrets are created by k8s/scripts/gen-secrets.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: siem-config, namespace: kavach }
+data:
+  # External ClickHouse (runs on its own VM). deploy.sh substitutes the value of $CLICKHOUSE_URL. Schema and the four siem_* users are
+  # created by hand on that server (db/clickhouse/migrations + setup SQL): there is no migrate Job in this cluster.
+  CLICKHOUSE_URL: "http://10.40.100.230:8123"
+  # Kafka is EXTERNAL and already running (topics created). deploy.sh substitutes $KAFKA_BOOTSTRAP (host:port).
+  KAFKA_BOOTSTRAP: "wazuh-kafka-cluster-kafka-bootstrap.kafka-wazuh.svc.cluster.local:9092"
+  RETENTION_DAYS: "90"
+  ALERT_MIN_LEVEL: "3"
+  INGEST_RATE_PER_AGENT: "300"
+  INGEST_MAX_INFLIGHT_EVENTS: "5000"
+  COOKIE_SECURE: "true"            # the UI is served over HTTPS via the Ingress
+  AI_ENABLED: "true"               # set "false" if you do not deploy 70-ollama.yaml
+  AI_AUTO: "true"
+  OLLAMA_URL: "http://ollama:11434"
+  OLLAMA_MODEL: "qwen2.5:3b"
+  AI_MIN_LEVEL: "10"
+  AI_MAX_CONCURRENT: "1"
+  AI_TIMEOUT_S: "240"
+  AI_MAX_QUEUE: "50"
+  AI_SCAN_BATCH: "5"
+  AI_REANALYZE_SEC: "21600"
+  AI_NUM_CTX: "6144"
+  AI_NUM_PREDICT: "1400"
+  AI_NUM_THREAD: "6"               # model threads: keep equal to the Ollama CPU limit (10-ollama.yaml). "0" lets Ollama choose from the node's cores
+  # AI detection rollout (docs/ai-detection.md): off | shadow (default) | alerts. The ai pod reads these through envFrom.
+  AI_DETECT_MODE: "shadow"
+  # UEBA (docs/ueba.md). shadow = findings in the console only; alerts = findings that pass the policy gates also create one UEBA alert each (needs the grants in db/clickhouse/grants/ueba.grant.sql)
+  UEBA_MODE: "shadow"
+  UEBA_BASELINE_DAYS: "14"
+  UEBA_INTERVAL_SEC: "300"
+  # Slack delivery of findings and incident alerts (README "Slack notifications for findings"). The webhook itself is a SECRET: create the Secret siem-slack as README shows (not on the command line, so it stays out of shell history), then restart the ai deployment
+  NOTIFY_SLACK_MIN_SEVERITY: "high"
+  NOTIFY_SLACK_CHANNEL: "#team-secops"      # shown in the console and the test message. The webhook decides where messages go: create it FOR this channel
+  NOTIFY_TIMEZONE: "Asia/Kolkata"          # zone for times in Slack messages; the name is printed in each message
+  PUBLIC_BASE_URL: "https://kavach-siem.example.com"   # adds the "Open incident in KAVACH" button to Slack alerts
+  UEBA_LOCAL_UTC_OFFSET_MIN: "0"          # 330 for IST: the time zone "unusual hour" is judged in
+  UEBA_USER_SCOPE: "host"
+  UEBA_SERVICE_ACCOUNTS: ""               # e.g. "svc-*,backup" (configured, never guessed)
+  UEBA_SHARED_ACCOUNTS: ""
+  # SOC overview (docs/soc-overview.md), read by the api
+  SOC_FAIL_MIN: "5"
+  SOC_FAIL_WINDOW_MIN: "10"
+  SOC_PROX_WINDOW_MIN: "15"
+  SOC_STALE_MIN: "30"
+  # System Logs (docs/system-logs.md): read by the api; SYSLOG_RETENTION_DAYS is read by the migrate job when it creates the table
+  SYSLOG_RETENTION_DAYS: "30"
+  SYSLOG_POLL_STALE_MIN: "15"
+  SYSLOG_LAG_WARN_S: "300"
+  SYSLOG_HEARTBEAT_STALE_MIN: "15"
+  RETENTION_DAYS: "90"                    # what the events TTL was created with (display only)
+  # Incident correlation (docs/incidents.md). An incident alert needs BOTH thresholds. The ai pod reads these through envFrom.
+  INCIDENTS_ENABLED: "true"
+  INCIDENT_ALERT_MIN_SEVERITY: "high"
+  INCIDENT_ALERT_MIN_CONFIDENCE: "medium"
+  INCIDENT_GAP_MIN: "30"
+  INCIDENT_MIN_LEVEL: "5"
+  INCIDENT_LOOKBACK_HOURS: "24"
+  AI_DETECT_ALERT_MIN_SCORE: "40"
+  AI_DETECT_ALERT_MIN_CONFIDENCE: "medium"
+  AI_DETECT_ALERT_MAX_PER_HOUR: "20"
+  AI_DETECT_ALERT_DEDUP_HOURS: "6"
+  # Wazuh RULE detection (the processor reads these two). AI-only operation needs ALL THREE: WAZUH_RULES_ENABLED=false, AI_ONLY_ACKNOWLEDGED=true, AI_DETECT_MODE=alerts.
+  WAZUH_RULES_ENABLED: "true"
+  AI_ONLY_ACKNOWLEDGED: "false"
+  # Response channel (docs/response-channel-design.md): the API's switch for sending approved host-triage commands to a host's responder. OFF by default. The signer has its OWN switch in signer-config: both must be "true".
+  RESPONSE_DISPATCH_ENABLED: "false"

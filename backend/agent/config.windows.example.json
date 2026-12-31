@@ -1,0 +1,106 @@
+{
+  "server_url": "https://siem.example.internal:8482",
+  "ca_file": "C:\\ProgramData\\SiemAgent\\ca.pem",
+  "state_dir": "C:\\ProgramData\\SiemAgent\\state",
+  "log_file": "C:\\ProgramData\\SiemAgent\\agent.log",
+  "hostname": "",
+  "heartbeat_interval_s": 60,
+  "spool": {
+    "max_mb": 64,
+    "flush_interval_s": 5,
+    "max_events_per_batch": 200
+  },
+  "collectors": {
+    "logs": {
+      "enabled": false,
+      "files": [],
+      "from_beginning": false,
+      "max_line_bytes": 8192,
+      "max_lines_per_cycle": 2000
+    },
+    "fim": {
+      "enabled": true,
+      "paths": [
+        "C:\\Windows\\System32\\drivers\\etc\\hosts",
+        "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp",
+        "C:\\Windows\\System32\\Tasks",
+        "C:\\Windows\\System32\\GroupPolicy\\Machine\\Scripts"
+      ],
+      "exclude": [
+        "*.tmp",
+        "desktop.ini"
+      ],
+      "interval_s": 300,
+      "max_hash_bytes": 52428800,
+      "max_files": 20000,
+      "emit_baseline": true
+    },
+    "inventory": {
+      "enabled": true,
+      "software_interval_s": 3600,
+      "process_interval_s": 300,
+      "collect_cmdline": false,
+      "map_pids": true
+    },
+    "windows_events": {
+      "enabled": true,
+      "interval_s": 30,
+      "channels": {
+        "Security": [
+          4624,
+          4625,
+          4648,
+          4697,
+          4698,
+          4702,
+          4719,
+          4720,
+          4722,
+          4724,
+          4726,
+          4728,
+          4732,
+          4738,
+          4740,
+          4756,
+          1102,
+          4608,
+          4609,
+          4616,
+          4723,
+          4725,
+          4767
+        ],
+        "System": [
+          7045,
+          104,
+          41,
+          1074,
+          6005,
+          6006,
+          6008,
+          7000,
+          7009,
+          7023,
+          7024,
+          7026,
+          7031,
+          7034,
+          7040
+        ],
+        "Microsoft-Windows-PowerShell/Operational": [
+          4104
+        ],
+        "Microsoft-Windows-Windows Defender/Operational": [
+          1116,
+          1117,
+          5001,
+          5007
+        ]
+      },
+      "max_events_per_cycle": 500,
+      "include_cmdline": false,
+      "timeout_s": 60
+    }
+  }
+}

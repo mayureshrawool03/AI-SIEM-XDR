@@ -1,0 +1,52 @@
+'use strict';
+// LIVE browser check of the process pages (NOT part of `npm test`): the Processes list, the process tree page and the link on the event page, as an administrator.
+// Needs: scratch ClickHouse (migrations 032 + 034) + the API + this UI (UI_URL), the rows of backend/tests/proctree_live.py seeded with PROCTREE_KEEP=1, and Playwright (PLAYWRIGHT_DIR). Refuses anything but 127.0.0.1.
+const { chromium } = require(process.env.PLAYWRIGHT_DIR || 'playwright');
+const BASE = process.env.UI_URL || 'http://127.0.0.1:19480';
+const SHOTS = process.env.SHOTS || '/tmp';
+if (new URL(BASE).hostname !== '127.0.0.1') { console.error('refusing to run: scratch stack only (127.0.0.1)'); process.exit(2); }
+let ok = 0, bad = 0; const errors = [];
+const check = (n, c, d) => { if (c) { ok++; console.log('  ok   ' + n); } else { bad++; console.log('  FAIL ' + n + (d ? '  -> ' + String(d).slice(0, 300) : '')); } };
+const PERIOD = 'asset=a-plive1&from=2026-11-17T00:00:00Z&to=2026-11-20T00:00:00Z';
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
+  await page.goto(BASE + '/'); await page.fill('#u', 'admin'); await page.fill('#p', process.env.ADMIN_PASSWORD); await page.click('button[type=submit]'); await page.waitForSelector('nav', { timeout: 15000 });
+  check('navigation has Processes', await page.locator('nav >> text=Processes').count() > 0);
+  console.log('list');
+  await page.goto(BASE + '/#/processes?' + PERIOD); await page.waitForSelector('text=Process starts (newest first)'); await page.waitForSelector('table tbody tr', { timeout: 20000 });
+  check('6 process starts are listed', await page.locator('table tbody tr').count() === 6, await page.locator('table tbody tr').count());
+  check('the secret is redacted in the list', await page.locator('text=s3cret').count() === 0 && await page.locator('text=admin:[REDACTED]').count() > 0);
+  await page.screenshot({ path: SHOTS + '/proc-1-list.png' });
+  console.log('tree of curl');
+  await page.locator('table a:has-text("curl")').first().click(); await page.waitForSelector('text=What the link words mean', { timeout: 20000 });
+  const txt = await page.locator('main').innerText();
+  check('ancestors, process and child are shown in order', /sshd[\s\S]*bash[\s\S]*curl[\s\S]*sh\b/.test(txt) && txt.indexOf('sshd') < txt.indexOf('bash') && txt.indexOf('bash') < txt.indexOf('curl'));
+  check('links are labelled matched, and the unseen parent is stated', await page.locator('.badge:has-text("matched")').count() >= 2 && await page.locator('.badge:has-text("parent not seen")').count() > 0);
+  check('the method is stated as an inference, not proof', /not a proof/.test(txt));
+  check('missing exit data is stated', /No process exits are recorded/.test(txt));
+  check('the connection is listed and a protocol is not invented', await page.locator('summary:has-text("1 connection")').count() > 0);
+  await page.locator('summary:has-text("1 connection")').click(); const c = await page.locator('main').innerText();
+  check('connection line is outbound to 198.51.100.4:80 without tcp/udp', /outbound → 198\.51\.100\.4:80(?! tcp| udp)/.test(c) && /TCP or UDP/.test(c));
+  check('the focus row is marked', await page.locator('.pt-focus').count() === 1);
+  await page.screenshot({ path: SHOTS + '/proc-2-tree.png', fullPage: true });
+  console.log('navigate to another process');
+  await page.locator('.pt-row a:has-text("bash")').first().click(); await page.waitForSelector('.pt-focus:has-text("bash")', { timeout: 20000 });
+  check('clicking an ancestor re-centres the tree on it', await page.locator('.pt-focus:has-text("bash")').count() === 1);
+  console.log('pid reuse');
+  await page.goto(BASE + '/#/processes?' + PERIOD + '&q=whoami'); await page.waitForSelector('table tbody tr');
+  await page.locator('table a:has-text("whoami")').first().click(); await page.waitForSelector('text=What the link words mean', { timeout: 20000 });
+  check('the reused pid is labelled ambiguous', await page.locator('.badge:has-text("ambiguous")').count() > 0);
+  await page.screenshot({ path: SHOTS + '/proc-3-reuse.png', fullPage: true });
+  console.log('event page link');
+  await page.goto(BASE + '/#/processes?' + PERIOD + '&q=curl'); await page.waitForSelector('table tbody tr');
+  const href = await page.locator('table a:has-text("curl")').first().getAttribute('href'); const id = new URLSearchParams(href.split('?')[1]).get('id');
+  await page.goto(BASE + '/#/event?index=events&id=' + encodeURIComponent(id)); await page.waitForSelector('a:has-text("Process tree")', { timeout: 20000 });
+  check('a process start has a Process tree link', await page.locator('a:has-text("Process tree")').count() === 1);
+  await page.click('a:has-text("Process tree")'); await page.waitForSelector('text=What the link words mean', { timeout: 20000 });
+  check('and it opens the tree', await page.locator('.pt-focus:has-text("curl")').count() === 1);
+  check('no console or page errors', errors.length === 0, errors.join(' | '));
+  await browser.close(); console.log(`\n${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

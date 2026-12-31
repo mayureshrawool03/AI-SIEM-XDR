@@ -1,0 +1,110 @@
+{
+  "_note": "Static explanations for the checks the processor can raise (backend/services/processor/native.py). 'why' and 'inspect' are general guidance for an administrator, not findings about a specific cluster. 'recommendation' is TEXT ONLY: nothing in this application changes a cluster.",
+  "checks": {
+    "K8S-001": {
+      "why": "A privileged container runs with almost all of the node's capabilities and can reach host devices. If the process inside is compromised, escaping to the node is much easier.",
+      "inspect": [
+        "Which container sets securityContext.privileged and whether the workload really needs host access",
+        "Whether the namespace enforces a Pod Security admission level",
+        "Recent exec or create events for this workload in the audit view"
+      ],
+      "recommendation": "Remove privileged: true and grant only the specific capabilities the workload needs. Treat the change as something to test in a non-production namespace first."
+    },
+    "K8S-002": {
+      "why": "With hostNetwork the pod shares the node's network namespace, so it can see and bind node interfaces and bypass network policies written for pod networking.",
+      "inspect": [
+        "Whether the workload is infrastructure that is expected to use the node network (for example a CNI or node agent)",
+        "Which ports it listens on"
+      ],
+      "recommendation": "Disable hostNetwork unless the workload is node-level infrastructure; use a Service or hostPort for the specific port that is needed."
+    },
+    "K8S-003": {
+      "why": "hostPID lets processes in the pod see and signal every process on the node, which exposes other workloads and makes some escape techniques easier.",
+      "inspect": [
+        "Whether a debugging or monitoring tool requires it",
+        "Whether the pod also has privileged or hostPath set (the combination is more serious)"
+      ],
+      "recommendation": "Disable hostPID. Use node-level tooling that is scoped and reviewed for the cases that truly need process visibility."
+    },
+    "K8S-004": {
+      "why": "A hostPath volume maps part of the node's filesystem into the pod. Depending on the path, it can expose credentials, the container runtime socket or other workloads' data.",
+      "inspect": [
+        "Which host path is mounted and whether it is read-only",
+        "Whether the path is something sensitive such as / or the runtime socket"
+      ],
+      "recommendation": "Prefer PersistentVolumeClaims or emptyDir. If a hostPath is unavoidable, restrict it to a narrow read-only path."
+    },
+    "K8S-005": {
+      "why": "If nothing enforces runAsNonRoot, the container may run as UID 0. A vulnerability in the application then has more power inside the container and over mounted volumes.",
+      "inspect": [
+        "The image's default user",
+        "Whether the workload sets runAsUser or runAsNonRoot at pod or container level"
+      ],
+      "recommendation": "Set runAsNonRoot: true and a non-zero runAsUser (the image must support it). This check reads the declared spec; it does not prove what user the process actually runs as."
+    },
+    "K8S-006": {
+      "why": "Without resource limits a single workload can consume the node's CPU or memory and starve its neighbours, which is a reliability problem and can be abused to cause denial of service.",
+      "inspect": [
+        "Whether a LimitRange in the namespace supplies defaults (this collector does not read LimitRanges)"
+      ],
+      "recommendation": "Set CPU and memory limits based on observed usage."
+    },
+    "K8S-007": {
+      "why": "A tag such as latest, or no tag, can point at different image content over time, so the workload can change without a change to its manifest and is harder to audit or reproduce.",
+      "inspect": [
+        "Which container uses the reference",
+        "The digest the node actually pulled (the workload detail shows it when the collector reports it)"
+      ],
+      "recommendation": "Pin images by digest or by an immutable version tag."
+    },
+    "K8S-RBAC-001": {
+      "why": "cluster-admin grants every permission on every resource. Anyone who can act as a bound subject can do anything in the cluster.",
+      "inspect": [
+        "Who the subjects are (people, groups or service accounts) and whether each needs full control",
+        "For service accounts: which workloads use them"
+      ],
+      "recommendation": "Replace the binding with a role that lists only the permissions the subject needs."
+    },
+    "K8S-RBAC-002": {
+      "why": "A rule with wildcard verbs and resources is equivalent to full control of what the role covers, and it also covers resource types added later.",
+      "inspect": [
+        "The role's namespace or cluster scope",
+        "Every binding that points at the role"
+      ],
+      "recommendation": "List the specific verbs and resources required."
+    },
+    "K8S-RBAC-003": {
+      "why": "Reading secrets cluster-wide exposes credentials and tokens stored in every namespace.",
+      "inspect": [
+        "Which subjects the role is bound to",
+        "Whether a namespaced role would be enough"
+      ],
+      "recommendation": "Scope the permission to a namespace and, where possible, to named secrets."
+    },
+    "K8S-RBAC-004": {
+      "why": "Permission to exec or attach into pods allows running commands inside running workloads, which gives access to whatever those pods can reach.",
+      "inspect": [
+        "Which subjects hold the permission",
+        "Recent pods/exec audit events by those subjects"
+      ],
+      "recommendation": "Limit it to break-glass roles that are reviewed and time-boxed."
+    },
+    "K8S-RBAC-005": {
+      "why": "A role bound to system:anonymous or system:unauthenticated is available to anyone who can reach the API server without credentials.",
+      "inspect": [
+        "The role's permissions",
+        "Whether anonymous authentication is enabled on the API server (not collected)",
+        "Anonymous requests in the audit view"
+      ],
+      "recommendation": "Remove the binding unless it is a deliberate, documented exception such as a public health endpoint."
+    }
+  },
+  "not_collected": [
+    "Pod-to-controller ownership (ownerReferences), so the number of running pods per Deployment is not known; desired and ready replicas are shown instead",
+    "Environment variables, Secret and ConfigMap contents, and the kubectl last-applied annotation (never read: they commonly hold secrets)",
+    "Network policies, admission configuration, namespace Pod Security labels and LimitRanges",
+    "The Kubernetes version, API server address and node list",
+    "Image signatures, SBOMs and provenance attestations",
+    "Jobs, CronJobs and ReplicaSets (the collector reads Pods, Deployments, DaemonSets, StatefulSets and RBAC objects)"
+  ]
+}

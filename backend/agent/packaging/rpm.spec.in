@@ -1,0 +1,36 @@
+Name:           siem-agent
+Version:        @VERSION@
+Release:        1
+Summary:        KAVACH SIEM/XDR monitoring agent
+License:        Proprietary
+BuildArch:      noarch
+Requires:       python3
+AutoReqProv:    no
+%description
+Collects logs, file-integrity, inventory and endpoint telemetry and sends it over verified TLS to the KAVACH ingest service.
+The package installs files only: enroll the host with `siem-agent-enroll` and a one-time token from the console.
+
+%install
+mkdir -p %{buildroot}
+cp -a @STAGE@/. %{buildroot}/
+
+%files
+%defattr(-,root,root,-)
+%dir /opt/siem-agent
+/opt/siem-agent/*
+/usr/sbin/siem-agent-enroll
+%doc /usr/share/doc/siem-agent
+
+%post
+if [ -s /var/lib/siem-agent/identity.json ]; then
+  sh /opt/siem-agent/install.sh || echo "siem-agent: files installed but the agent is not confirmed healthy; run: sudo siem-agent-enroll" >&2
+else
+  echo "siem-agent: installed but NOT enrolled yet. Next:"
+  echo "  sudo SIEM_ENROLL_TOKEN=<token from the console> siem-agent-enroll --server https://<server>:8482 --ca /path/to/server-ca.pem"
+fi
+exit 0
+
+%preun
+# $1 is the number of copies left after this action: 0 = real removal, 1 = upgrade (the new package's %post restarts the agent)
+if [ "$1" = 0 ] && [ -f /opt/siem-agent/uninstall.sh ]; then sh /opt/siem-agent/uninstall.sh --service-only || true; fi
+exit 0

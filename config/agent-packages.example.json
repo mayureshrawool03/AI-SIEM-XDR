@@ -1,0 +1,15 @@
+{
+  "_note": "EXAMPLE ONLY. Real entries are produced by scripts/sign-agent-manifest.cjs (sha256, size and Ed25519 signature are computed from the real package). The values below are placeholders and will be refused by the console.",
+  "profiles": {
+    "default": { "title": "Default", "description": "The agent's built-in defaults for the platform." },
+    "minimal": { "title": "Minimal (logs only)", "description": "System and authentication logs plus heartbeat; file integrity and inventory off." }
+  },
+  "packages": [
+    {
+      "version": "1.1.0", "channel": "stable", "platform": "linux", "arch": ["x86_64", "aarch64"],
+      "file": "siem-agent-1.1.0-linux.tar.gz", "url": "https://pkgs.example.internal/agent/siem-agent-1.1.0-linux.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "size": 1, "profiles": ["default", "minimal"],
+      "signature": "REPLACE-WITH-OUTPUT-OF-sign-agent-manifest"
+    }
+  ]
+}

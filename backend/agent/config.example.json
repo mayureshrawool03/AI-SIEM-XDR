@@ -1,0 +1,63 @@
+{
+  "server_url": "https://siem.example.internal:8482",
+  "ca_file": "/etc/siem-agent/ca.pem",
+  "state_dir": "/var/lib/siem-agent",
+  "hostname": "",
+  "heartbeat_interval_s": 60,
+  "spool": {
+    "max_mb": 64,
+    "flush_interval_s": 5,
+    "max_events_per_batch": 200
+  },
+  "collectors": {
+    "logs": {
+      "enabled": true,
+      "files": [
+        "/var/log/auth.log",
+        "/var/log/secure",
+        "/var/log/syslog",
+        "/var/log/messages",
+        "/var/log/nginx/access.log"
+      ],
+      "from_beginning": false,
+      "max_line_bytes": 8192,
+      "exclude_regex": []
+    },
+    "fim": {
+      "enabled": true,
+      "paths": [
+        "/etc/passwd",
+        "/etc/shadow",
+        "/etc/sudoers",
+        "/etc/sudoers.d",
+        "/etc/ssh",
+        "/etc/cron.d",
+        "/usr/bin",
+        "/usr/sbin"
+      ],
+      "exclude": [
+        "*.swp",
+        "*~",
+        "/etc/ssh/ssh_host_*"
+      ],
+      "interval_s": 300,
+      "max_hash_bytes": 52428800,
+      "max_files": 20000,
+      "emit_baseline": true
+    },
+    "inventory": {
+      "enabled": true,
+      "software_interval_s": 3600,
+      "process_interval_s": 300,
+      "collect_cmdline": false,
+      "map_pids": true
+    },
+    "journald": {
+      "enabled": "auto",
+      "interval_s": 15,
+      "min_priority": 6,
+      "max_events_per_cycle": 1000,
+      "exclude_regex": []
+    }
+  }
+}

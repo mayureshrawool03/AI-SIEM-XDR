@@ -1,0 +1,85 @@
+# Node API. It needs the vendored Wazuh ruleset read-only at /srv/ruleset. The ruleset lives in the siemxdr-py image, so an init
+# container copies it into a shared emptyDir (a ConfigMap cannot hold the nested directory tree).
+apiVersion: v1
+kind: Service
+metadata: { name: api, namespace: siem, labels: { app: api } }
+spec:
+  selector: { app: api }
+  ports: [{ name: http, port: 8481, targetPort: 8481 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api, namespace: siem }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        - name: ruleset
+          image: your-registry.example.com/siemxdr-py:1.0.0
+          command: ["sh", "-c", "cp -r /srv/ruleset/. /ruleset/"]
+          volumeMounts: [{ name: ruleset, mountPath: /ruleset }]
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 64Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      containers:
+        - name: api
+          image: your-registry.example.com/siemxdr-api:1.0.0
+          ports: [{ name: http, containerPort: 8481 }]
+          env:
+            - { name: CLICKHOUSE_URL, valueFrom: { configMapKeyRef: { name: siem-config, key: CLICKHOUSE_URL } } }
+            - { name: INGEST_ADMIN_URL, value: "http://ingest:8483" }
+            - { name: AI_GATEWAY_URL, value: "http://ai:8090" }
+            - { name: AUDIT_SPOOL_DIR, value: /var/lib/siem-audit }
+            - { name: COOKIE_SECURE, valueFrom: { configMapKeyRef: { name: siem-config, key: COOKIE_SECURE } } }
+            - { name: AI_ENABLED, valueFrom: { configMapKeyRef: { name: siem-config, key: AI_ENABLED } } }
+            - { name: SOC_FAIL_MIN, valueFrom: { configMapKeyRef: { name: siem-config, key: SOC_FAIL_MIN, optional: true } } }
+            - { name: SOC_FAIL_WINDOW_MIN, valueFrom: { configMapKeyRef: { name: siem-config, key: SOC_FAIL_WINDOW_MIN, optional: true } } }
+            - { name: SOC_PROX_WINDOW_MIN, valueFrom: { configMapKeyRef: { name: siem-config, key: SOC_PROX_WINDOW_MIN, optional: true } } }
+            - { name: SYSLOG_RETENTION_DAYS, valueFrom: { configMapKeyRef: { name: siem-config, key: SYSLOG_RETENTION_DAYS, optional: true } } }
+            - { name: SYSLOG_POLL_STALE_MIN, valueFrom: { configMapKeyRef: { name: siem-config, key: SYSLOG_POLL_STALE_MIN, optional: true } } }
+            - { name: SYSLOG_LAG_WARN_S, valueFrom: { configMapKeyRef: { name: siem-config, key: SYSLOG_LAG_WARN_S, optional: true } } }
+            - { name: SYSLOG_HEARTBEAT_STALE_MIN, valueFrom: { configMapKeyRef: { name: siem-config, key: SYSLOG_HEARTBEAT_STALE_MIN, optional: true } } }
+            - { name: SOC_STALE_MIN, valueFrom: { configMapKeyRef: { name: siem-config, key: SOC_STALE_MIN, optional: true } } }
+            - { name: RETENTION_DAYS, valueFrom: { configMapKeyRef: { name: siem-config, key: RETENTION_DAYS, optional: true } } }
+            - { name: CH_API_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_API_PASSWORD } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: siem-secrets, key: JWT_SECRET } } }
+            - { name: TRACKER_AUDIT_KEY, valueFrom: { secretKeyRef: { name: siem-secrets, key: TRACKER_AUDIT_KEY, optional: true } } }     # alert tracker history chain (docs/alert-tracker.md); the same value as the ai service
+            - { name: ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: ADMIN_PASSWORD } } }
+            - { name: ANALYST_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: ANALYST_PASSWORD } } }
+            - { name: VIEWER_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: VIEWER_PASSWORD } } }
+            - { name: INGEST_ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: siem-secrets, key: INGEST_ADMIN_TOKEN } } }
+            - { name: AI_SERVICE_TOKEN, valueFrom: { secretKeyRef: { name: siem-secrets, key: AI_SERVICE_TOKEN } } }
+          volumeMounts:
+            - { name: ruleset, mountPath: /srv/ruleset, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: audit-spool, mountPath: /var/lib/siem-audit }      # audit write-ahead spool (docs/audit-durability.md): survives a container restart; use a PersistentVolumeClaim if it must also survive the pod being rescheduled
+          resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { memory: 384Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          startupProbe:
+            httpGet: { path: /api/health, port: 8481 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /api/health, port: 8481 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8481 }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+      volumes:
+        - { name: ruleset, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+        - { name: audit-spool, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: api, namespace: siem }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: api } }

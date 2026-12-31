@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kavach-ui
+  namespace: kavach
+  labels:
+    app: kavach-ui
+spec:
+  selector:
+    app: kavach-ui
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kavach-ui
+  namespace: kavach
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: kavach-ui
+  template:
+    metadata:
+      labels:
+        app: kavach-ui
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+      - name: regcred
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: kavach-ui
+        image: registry.example.com/utility/kavach/kavach-frontend:latest
+        ports:
+        - name: http
+          containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 192Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+            add:
+            - CHOWN
+            - DAC_OVERRIDE
+            - SETGID
+            - SETUID
+            - NET_BIND_SERVICE
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 80
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 80
+          periodSeconds: 15
+          failureThreshold: 5
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kavach-ui
+  namespace: kavach
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: kavach-ui

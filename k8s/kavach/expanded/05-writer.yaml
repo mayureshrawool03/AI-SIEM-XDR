@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writer
+  namespace: kavach
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: writer
+  template:
+    metadata:
+      labels:
+        app: writer
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+      - name: regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: writer
+        image: registry.example.com/utility/kavach/kavach-backend:latest
+        workingDir: /srv/writer
+        command:
+        - /usr/local/bin/python3.12
+        - main.py
+        env:
+        - name: KAFKA_BOOTSTRAP
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: KAFKA_BOOTSTRAP
+        - name: CLICKHOUSE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: CLICKHOUSE_URL
+        - name: CH_WRITER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: siem-secrets
+              key: CH_WRITER_PASSWORD
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - test -n "$(find /tmp/healthy -mmin -1 2>/dev/null)"
+          periodSeconds: 10
+          failureThreshold: 18
+      volumes:
+      - name: tmp
+        emptyDir: {}

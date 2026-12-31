@@ -1,0 +1,142 @@
+{
+ "_comment": "Binary package -> the package name a CVE feed uses (usually the distribution SOURCE package). Explicit on purpose: nothing is guessed from name shape. Add entries as needed; the API and the processor both read this file. Keys are feed names, values are inventory (binary) names.",
+ "aliases": {
+  "openssl": [
+   "libssl3",
+   "libssl3t64",
+   "libssl1.1",
+   "libssl1.0.0",
+   "libssl-dev",
+   "openssl-libs",
+   "openssl-devel"
+  ],
+  "curl": [
+   "libcurl4",
+   "libcurl4t64",
+   "libcurl3-gnutls",
+   "libcurl4-openssl-dev",
+   "libcurl4-gnutls-dev",
+   "libcurl",
+   "libcurl-devel",
+   "libcurl-minimal",
+   "curl-minimal"
+  ],
+  "glibc": [
+   "libc6",
+   "libc6-dev",
+   "libc-bin",
+   "libc-dev-bin",
+   "glibc-common",
+   "glibc-devel",
+   "glibc-minimal-langpack"
+  ],
+  "zlib": [
+   "zlib1g",
+   "zlib1g-dev",
+   "zlib-devel"
+  ],
+  "sudo": [
+   "sudo-ldap"
+  ],
+  "openssh": [
+   "openssh-server",
+   "openssh-client",
+   "openssh-sftp-server",
+   "openssh-clients"
+  ],
+  "systemd": [
+   "libsystemd0",
+   "systemd-sysv",
+   "libudev1",
+   "udev",
+   "systemd-libs",
+   "systemd-udev"
+  ],
+  "libxml2": [
+   "libxml2-dev",
+   "libxml2-utils",
+   "libxml2-devel"
+  ],
+  "expat": [
+   "libexpat1",
+   "libexpat1-dev",
+   "expat-devel"
+  ],
+  "sqlite3": [
+   "libsqlite3-0",
+   "libsqlite3-dev",
+   "sqlite-libs",
+   "sqlite"
+  ],
+  "gnutls28": [
+   "libgnutls30",
+   "libgnutls28-dev"
+  ],
+  "krb5": [
+   "libkrb5-3",
+   "libgssapi-krb5-2",
+   "libk5crypto3",
+   "libkrb5support0",
+   "krb5-libs"
+  ],
+  "nss": [
+   "libnss3",
+   "libnss3-dev"
+  ],
+  "pcre2": [
+   "libpcre2-8-0",
+   "libpcre2-dev"
+  ],
+  "pcre3": [
+   "libpcre3",
+   "libpcre3-dev"
+  ],
+  "xz-utils": [
+   "liblzma5",
+   "liblzma-dev",
+   "xz-libs"
+  ],
+  "util-linux": [
+   "libmount1",
+   "libblkid1",
+   "libuuid1",
+   "libsmartcols1",
+   "bsdutils",
+   "mount"
+  ],
+  "ncurses": [
+   "libncurses6",
+   "libncursesw6",
+   "libtinfo6",
+   "ncurses-libs",
+   "ncurses-base"
+  ],
+  "vim": [
+   "vim-tiny",
+   "vim-common",
+   "vim-runtime",
+   "vim-enhanced",
+   "vim-minimal"
+  ],
+  "nginx": [
+   "nginx-common",
+   "nginx-core",
+   "nginx-light",
+   "nginx-full"
+  ],
+  "apache2": [
+   "apache2-bin",
+   "apache2-utils",
+   "apache2-data"
+  ],
+  "postgresql": [
+   "libpq5",
+   "libpq-dev",
+   "postgresql-client",
+   "postgresql-common"
+  ],
+  "log4j-core": [
+   "liblog4j2-java"
+  ]
+ }
+}

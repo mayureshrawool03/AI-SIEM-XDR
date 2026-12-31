@@ -1,0 +1,9 @@
+#!/bin/sh
+# A plain removal keeps /etc/siem-agent and /var/lib/siem-agent (so the host stays the same agent if reinstalled). Purge deletes them.
+set -e
+if [ "$1" = purge ]; then
+  rm -rf /etc/siem-agent /var/lib/siem-agent /opt/siem-agent
+  rm -f /var/log/siem-agent.log /var/log/siem-agent.log.* /etc/logrotate.d/siem-agent
+  userdel siem-agent >/dev/null 2>&1 || true
+fi
+exit 0

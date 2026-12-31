@@ -1,0 +1,10 @@
+<clickhouse>
+  <!-- Local-development sizing. Raise for real workloads (see docs/operations.md). -->
+  <mark_cache_size>268435456</mark_cache_size>
+  <uncompressed_cache_size>134217728</uncompressed_cache_size>
+  <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+  <logger><level>warning</level></logger>
+  <!-- system log tables grow quickly; keep them small -->
+  <query_log><ttl>event_date + INTERVAL 3 DAY</ttl></query_log>
+  <trace_log remove="1"/><text_log remove="1"/><metric_log remove="1"/><asynchronous_metric_log remove="1"/>
+</clickhouse>

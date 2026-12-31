@@ -1,0 +1,590 @@
+# Local SIEM/XDR stack: Kafka + ClickHouse + Python services + Node API/UI (+ optional Ollama).
+# Start: scripts/up.sh      Stop: scripts/down.sh      Docs: README.md
+name: siemxdr
+
+x-py: &py
+  image: siemxdr-py:local
+  build: { context: ., dockerfile: backend/services/Dockerfile }
+  restart: unless-stopped
+  networks: [backend]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes: [kafka-data:/var/lib/kafka/data]
+    mem_limit: ${KAFKA_MEM:-1g}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    restart: "no"
+    networks: [backend]
+    depends_on: { kafka: { condition: service_healthy } }
+    volumes: [./scripts/kafka-topics.sh:/kafka-topics.sh:ro]
+    entrypoint: ["/bin/bash", "/kafka-topics.sh"]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      CLICKHOUSE_USER: admin
+      CLICKHOUSE_PASSWORD: ${CH_ADMIN_PASSWORD:?run scripts/init-env.sh}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      CLICKHOUSE_DB: siem
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./backend/clickhouse/config.d/low-resources.xml:/etc/clickhouse-server/config.d/low-resources.xml:ro
+    ulimits: { nofile: { soft: 262144, hard: 262144 } }
+    mem_limit: ${CLICKHOUSE_MEM:-2g}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping | grep -q Ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  migrate:
+    <<: *py
+    restart: "no"
+    working_dir: /srv/common
+    command: ["sh", "-c", "python -m siemcommon.migrate && python -m siemcommon.migrate feeds"]
+    depends_on: { clickhouse: { condition: service_healthy } }
+    volumes: ["./db/clickhouse/migrations:/srv/clickhouse/migrations:ro"]   # not baked into the image any more (see db/README.md)
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CH_ADMIN_USER: admin
+      CH_ADMIN_PASSWORD: ${CH_ADMIN_PASSWORD}
+      CH_WRITER_PASSWORD: ${CH_WRITER_PASSWORD}
+      CH_PROCESSOR_PASSWORD: ${CH_PROCESSOR_PASSWORD}
+      CH_API_PASSWORD: ${CH_API_PASSWORD}
+      CH_AI_PASSWORD: ${CH_AI_PASSWORD}
+      CH_FEEDS_PASSWORD: ${CH_FEEDS_PASSWORD:-}      # creates the least-privilege siem_feeds user used by feeds-worker (unset: the worker idles and says why)
+      CH_SIGNER_PASSWORD: ${CH_SIGNER_PASSWORD:-}              # creates the read-only siem_signer user of the response-command signer (unset: no such user)
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
+      AI_DETECT_MODE: ${AI_DETECT_MODE:-shadow}      # decides whether siem_ai is granted INSERT on alerts (alerts mode only)
+      UEBA_MODE: ${UEBA_MODE:-shadow}                # alerts mode also grants siem_ai INSERT on alerts
+      UEBA_RETENTION_DAYS: ${UEBA_RETENTION_DAYS:-90}   # TTL of the ueba_* tables (applied when they are created)
+      SYSLOG_RETENTION_DAYS: ${SYSLOG_RETENTION_DAYS:-30}   # TTL of siem.system_logs (applied when it is created; docs/system-logs.md)
+      LOAD_DEMO_FEEDS: ${LOAD_DEMO_FEEDS:-true}      # the demo CVE fixture; set false on a real deployment (docs/vulnerability-feed.md)
+
+  ingest:
+    <<: *py
+    working_dir: /srv/ingest
+    command: ["python", "run.py"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+    ports: ["${BIND_ADDR:-127.0.0.1}:${INGEST_PORT:-8482}:8482"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      INGEST_ADMIN_TOKEN: ${INGEST_ADMIN_TOKEN}
+      INGEST_SIGNER_TOKEN: ${INGEST_SIGNER_TOKEN:-}               # lets the signer ask which responder serves a host (one read-only question). Empty: the signer cannot work
+      METRICS_TOKEN: ${METRICS_TOKEN:-}                           # empty: /metrics is off; otherwise served on the internal admin port only (docs/metrics.md)
+      INGEST_RATE_PER_AGENT: ${INGEST_RATE_PER_AGENT:-300}
+      INGEST_MAX_INFLIGHT_EVENTS: ${INGEST_MAX_INFLIGHT_EVENTS:-5000}
+    # only the server cert + key: the CA private key (certs/ca.key) must never be readable by the internet-facing ingest container
+    volumes: [ingest-data:/data, "./certs/ingest.pem:/certs/ingest.pem:ro", "./certs/ingest.key:/certs/ingest.key:ro"]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8483/readyz', timeout=4).status==200 else 1)"]
+      interval: 10s
+      timeout: 6s
+      retries: 10
+      start_period: 15s
+
+  processor:
+    <<: *py
+    working_dir: /srv/processor
+    command: ["python", "main.py"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CH_PROCESSOR_PASSWORD: ${CH_PROCESSOR_PASSWORD}
+      ALERT_MIN_LEVEL: ${ALERT_MIN_LEVEL:-3}
+      # Wazuh RULE detection switch (decoders, native sx-* rules and threat-intel matching are unaffected). Both are needed to turn the rules off: docs/ai-detection.md
+      WAZUH_RULES_ENABLED: ${WAZUH_RULES_ENABLED:-true}
+      AI_ONLY_ACKNOWLEDGED: ${AI_ONLY_ACKNOWLEDGED:-false}
+    mem_limit: 1g      # holds the CVE feed in memory (rows are cut to what a finding needs); the real OSV feeds are far larger than the demo fixture
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/healthy -mmin -1 2>/dev/null)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Automatic vulnerability-data import (docs/vulnerability-feed.md): imports CVE advisories (OSV) and Debian/Ubuntu package indexes for the distributions the enrolled hosts run,
+  # on startup and then on a schedule. Part of the normal stack: nothing to start by hand. It only touches the feed tables (user siem_feeds, no admin secret) and waits for
+  # the migrate service. FEEDS_ENABLED=false keeps it idle (it still reports "disabled"). One-off / manual use: scripts/feeds.sh.
+  feeds-worker:
+    <<: *py
+    working_dir: /srv/feeds
+    command: ["python", "feedctl.py", "worker"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    environment:
+      CLICKHOUSE_URL: ${CLICKHOUSE_URL:-http://clickhouse:8123}
+      CH_FEEDS_USER: siem_feeds
+      CH_FEEDS_PASSWORD: ${CH_FEEDS_PASSWORD:-}
+      FEEDS_ENABLED: ${FEEDS_ENABLED:-true}
+      FEEDS_CVE_INTERVAL_H: ${FEEDS_CVE_INTERVAL_H:-24}
+      FEEDS_INDEX_INTERVAL_H: ${FEEDS_INDEX_INTERVAL_H:-24}
+      FEEDS_STARTUP_DELAY_S: ${FEEDS_STARTUP_DELAY_S:-30}
+      FEEDS_TICK_S: ${FEEDS_TICK_S:-60}
+      FEEDS_JITTER: ${FEEDS_JITTER:-0.2}
+      FEEDS_JOB_TIMEOUT_S: ${FEEDS_JOB_TIMEOUT_S:-3600}
+      FEEDS_RETRY_BASE_S: ${FEEDS_RETRY_BASE_S:-300}
+      FEEDS_RETRY_MAX_S: ${FEEDS_RETRY_MAX_S:-21600}
+      FEEDS_LOCK_TTL_S: ${FEEDS_LOCK_TTL_S:-900}
+      # Automatic threat-intelligence feeds (docs/threat-intel.md): configured in the console (Threat Intelligence > Add automatic feed); these are the worker's own limits.
+      TI_FEEDS_ENABLED: ${TI_FEEDS_ENABLED:-true}
+      TI_JOB_TIMEOUT_S: ${TI_JOB_TIMEOUT_S:-300}
+      TI_MAX_MB: ${TI_MAX_MB:-64}
+      TI_RETRY_BASE_S: ${TI_RETRY_BASE_S:-300}
+      TI_RETRY_MAX_S: ${TI_RETRY_MAX_S:-21600}
+      TI_MAX_REJECT_RATIO: ${TI_MAX_REJECT_RATIO:-0.5}
+      TI_MAX_WITHDRAW_RATIO: ${TI_MAX_WITHDRAW_RATIO:-0.5}
+      # A feed credential: the console stores only the NAME. To use one, add a line here and a value in .env, e.g.   TI_FEED_ABUSECH: ${TI_FEED_ABUSECH:-}
+      FEED_TMP_DIR: /data/tmp
+      FEED_DISTROS: ${FEED_DISTROS:-}
+      FEED_ARCHES: ${FEED_ARCHES:-}
+      FEED_OSV_BASE: ${FEED_OSV_BASE:-https://osv-vulnerabilities.storage.googleapis.com}
+      FEED_DEBIAN_MIRROR: ${FEED_DEBIAN_MIRROR:-https://deb.debian.org/debian}
+      FEED_DEBIAN_SECURITY: ${FEED_DEBIAN_SECURITY:-https://security.debian.org/debian-security}
+      FEED_UBUNTU_MIRROR: ${FEED_UBUNTU_MIRROR:-https://archive.ubuntu.com/ubuntu}
+      FEED_INDEX_COMPONENTS: ${FEED_INDEX_COMPONENTS:-}
+      FEED_MAX_MB: ${FEED_MAX_MB:-2048}
+      FEED_VERIFY_GPG: ${FEED_VERIFY_GPG:-require}
+      FEED_UPSTREAM_MAX_AGE_DAYS: ${FEED_UPSTREAM_MAX_AGE_DAYS:-14}
+      FEED_MSRC_MONTHS: ${FEED_MSRC_MONTHS:-24}
+      FEED_MSRC_BASE: ${FEED_MSRC_BASE:-https://api.msrc.microsoft.com/cvrf/v3.0}
+      FEED_NVD_BASE: ${FEED_NVD_BASE:-https://services.nvd.nist.gov/rest/json/cves/2.0}
+      FEED_NVD_FULL_RESYNC_DAYS: ${FEED_NVD_FULL_RESYNC_DAYS:-7}
+      NVD_API_KEY: ${NVD_API_KEY:-}      # optional; a free key raises the NVD rate limit (without it requests are paced to 5 per 30 s)
+    volumes: [feeds-data:/data]
+    mem_limit: 1g
+
+  # Response-command signer (docs/response-channel-design.md). Off unless you ask:  docker compose --profile signer up -d signer
+  # Needs: ./signer.key (python3 backend/services/signer/genkey.py ./signer.key; mode 600 or 440 and readable by SIGNER_UID), CH_SIGNER_PASSWORD, SIGNER_TOKEN and INGEST_SIGNER_TOKEN in .env, migration 035 applied.
+  # It signs nothing unless RESPONSE_DISPATCH_ENABLED=true. The ledger (one command per action, ever) lives in the signer-data volume: keep it.
+  signer:
+    profiles: ["signer"]
+    image: siemxdr-signer:local
+    build: { context: ., dockerfile: backend/services/signer/Dockerfile }
+    restart: unless-stopped
+    networks: [backend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    user: "${SIGNER_UID:-10001}:${SIGNER_GID:-10001}"       # the owner of ./signer.key: a bind-mounted file keeps the host's owner, and the signer refuses a key others can access
+    depends_on: { migrate: { condition: service_completed_successfully }, ingest: { condition: service_started } }
+    environment:
+      SIGNER_TOKEN: ${SIGNER_TOKEN:-}
+      SIGNER_INGEST_TOKEN: ${INGEST_SIGNER_TOKEN:-}
+      SIGNER_INGEST_URL: http://ingest:8483
+      SIGNER_KEY_FILE: /run/secrets/signer.key
+      SIGNER_LEDGER: /var/lib/signer/ledger.db
+      RESPONSE_DISPATCH_ENABLED: ${RESPONSE_DISPATCH_ENABLED:-false}
+      CLICKHOUSE_URL: ${CLICKHOUSE_URL:-http://clickhouse:8123}
+      CH_SIGNER_USER: siem_signer
+      CH_SIGNER_PASSWORD: ${CH_SIGNER_PASSWORD:-}
+    volumes:
+      - ./signer.key:/run/secrets/signer.key:ro
+      - signer-data:/var/lib/signer
+    mem_limit: 256m
+
+  writer:
+    <<: *py
+    working_dir: /srv/writer
+    command: ["python", "main.py"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CH_WRITER_PASSWORD: ${CH_WRITER_PASSWORD}
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/healthy -mmin -1 2>/dev/null)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  ai:
+    <<: *py
+    working_dir: /srv/ai
+    command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8090", "--no-server-header"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    environment:
+      AI_ENABLED: ${AI_ENABLED:-true}
+      AI_AUTO: ${AI_AUTO:-true}                      # background analysis of the highest-severity untriaged alert groups
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CH_AI_PASSWORD: ${CH_AI_PASSWORD}
+      AI_MIN_LEVEL: ${AI_MIN_LEVEL:-10}
+      AI_MAX_CONCURRENT: ${AI_MAX_CONCURRENT:-1}
+      AI_TIMEOUT_S: ${AI_TIMEOUT_S:-240}
+      AI_MAX_QUEUE: ${AI_MAX_QUEUE:-50}
+      AI_SCAN_BATCH: ${AI_SCAN_BATCH:-5}
+      AI_REANALYZE_SEC: ${AI_REANALYZE_SEC:-21600}
+      AI_NUM_CTX: ${AI_NUM_CTX:-6144}
+      AI_NUM_PREDICT: ${AI_NUM_PREDICT:-1400}
+      AI_NUM_THREAD: ${AI_NUM_THREAD:-0}
+      # AI anomaly detection (docs/ai-detection.md). off | shadow (default: findings in their own tables, NOTHING reaches alerts) | alerts (bounded, AI-labelled alerts).
+      AI_DETECT_MODE: ${AI_DETECT_MODE:-shadow}
+      ALERT_MIN_LEVEL: ${ALERT_MIN_LEVEL:-3}                               # same as the processor: rule previews say which matches would raise an alert (docs/detection-rules.md)
+      INCIDENTS_ENABLED: ${INCIDENTS_ENABLED:-true}                       # incident correlation (docs/incidents.md): reads alerts, writes only the incident tables
+      INCIDENT_ALERT_MIN_SEVERITY: ${INCIDENT_ALERT_MIN_SEVERITY:-high}   # an incident ALERT needs BOTH thresholds
+      INCIDENT_ALERT_MIN_CONFIDENCE: ${INCIDENT_ALERT_MIN_CONFIDENCE:-medium}
+      INCIDENT_GAP_MIN: ${INCIDENT_GAP_MIN:-30}
+      INCIDENT_MIN_LEVEL: ${INCIDENT_MIN_LEVEL:-5}
+      INCIDENT_LOOKBACK_HOURS: ${INCIDENT_LOOKBACK_HOURS:-24}
+      # Slack delivery of incident alerts (docs/slack-notifications.md). Off until NOTIFY_SLACK_WEBHOOK_URL is set (a secret: keep it in .env, never in this file).
+      NOTIFY_SLACK_WEBHOOK_URL: ${NOTIFY_SLACK_WEBHOOK_URL:-}
+      NOTIFY_SLACK_ENABLED: ${NOTIFY_SLACK_ENABLED:-true}
+      NOTIFY_SLACK_MIN_SEVERITY: ${NOTIFY_SLACK_MIN_SEVERITY:-high}
+      NOTIFY_SLACK_CHANNEL: ${NOTIFY_SLACK_CHANNEL:-#team-secops}
+      NOTIFY_SLACK_MAX_PER_HOUR: ${NOTIFY_SLACK_MAX_PER_HOUR:-30}
+      NOTIFY_SLACK_MAX_ATTEMPTS: ${NOTIFY_SLACK_MAX_ATTEMPTS:-12}
+      NOTIFY_SLACK_MAX_AGE_MIN: ${NOTIFY_SLACK_MAX_AGE_MIN:-360}
+      NOTIFY_SLACK_INCLUDE_SYNTHETIC: ${NOTIFY_SLACK_INCLUDE_SYNTHETIC:-false}
+      NOTIFY_SLACK_EMOJI: ${NOTIFY_SLACK_EMOJI:-true}                     # false: no emoji at all (text tags instead), for a Slack surface that does not render them
+      NOTIFY_TIMEZONE: ${NOTIFY_TIMEZONE:-UTC}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}                           # empty: /metrics is off (docs/metrics.md)
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      # Alert tracker + Jira (docs/alert-tracker.md). Off until TRACKER_ENABLED=true. JIRA_API_TOKEN and TRACKER_AUDIT_KEY are secrets: keep them in .env, never in this file.
+      TRACKER_ENABLED: ${TRACKER_ENABLED:-false}
+      TRACKER_MIN_SEVERITY: ${TRACKER_MIN_SEVERITY:-high}
+      TRACKER_MIN_LEVEL: ${TRACKER_MIN_LEVEL:-}
+      TRACKER_AUDIT_KEY: ${TRACKER_AUDIT_KEY:-}
+      TRACKER_LOOKBACK_MIN: ${TRACKER_LOOKBACK_MIN:-60}
+      TRACKER_SCAN_LIMIT: ${TRACKER_SCAN_LIMIT:-200}
+      TRACKER_INTERVAL_S: ${TRACKER_INTERVAL_S:-30}
+      JIRA_ENABLED: ${JIRA_ENABLED:-false}
+      JIRA_BASE_URL: ${JIRA_BASE_URL:-}
+      JIRA_USER_EMAIL: ${JIRA_USER_EMAIL:-}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      JIRA_PROJECT_KEY: ${JIRA_PROJECT_KEY:-}
+      JIRA_ISSUE_TYPE: ${JIRA_ISSUE_TYPE:-}
+      JIRA_STATUS_MAP: ${JIRA_STATUS_MAP:-}
+      JIRA_CLOSE_ISSUES: ${JIRA_CLOSE_ISSUES:-false}
+      JIRA_DONE_BEHAVIOR: ${JIRA_DONE_BEHAVIOR:-flag_only}
+      JIRA_DONE_STATUSES: ${JIRA_DONE_STATUSES:-}
+      JIRA_CONSOLE_URL: ${JIRA_CONSOLE_URL:-}
+      JIRA_ALLOWED_HOSTS: ${JIRA_ALLOWED_HOSTS:-}
+      JIRA_TIMEOUT_S: ${JIRA_TIMEOUT_S:-10}
+      JIRA_MAX_ATTEMPTS: ${JIRA_MAX_ATTEMPTS:-8}
+      JIRA_AUTH_PAUSE_S: ${JIRA_AUTH_PAUSE_S:-900}
+      JIRA_POLL_S: ${JIRA_POLL_S:-300}
+      JIRA_BACKFILL_HOURS: ${JIRA_BACKFILL_HOURS:-24}
+      AI_DETECT_ALERT_MIN_SCORE: ${AI_DETECT_ALERT_MIN_SCORE:-40}
+      AI_DETECT_ALERT_MIN_CONFIDENCE: ${AI_DETECT_ALERT_MIN_CONFIDENCE:-medium}
+      AI_DETECT_ALERT_MAX_PER_HOUR: ${AI_DETECT_ALERT_MAX_PER_HOUR:-20}
+      AI_DETECT_ALERT_DEDUP_HOURS: ${AI_DETECT_ALERT_DEDUP_HOURS:-6}
+      AI_DETECT_INTERVAL_SEC: ${AI_DETECT_INTERVAL_SEC:-300}
+      AI_DETECT_WINDOW_MIN: ${AI_DETECT_WINDOW_MIN:-30}
+      AI_DETECT_BASELINE_DAYS: ${AI_DETECT_BASELINE_DAYS:-7}
+      AI_DETECT_MIN_SCORE_PCT: ${AI_DETECT_MIN_SCORE_PCT:-50}
+      AI_DETECT_MAX_PER_SCAN: ${AI_DETECT_MAX_PER_SCAN:-3}
+      AI_DETECT_MAX_ASSETS: ${AI_DETECT_MAX_ASSETS:-50}
+      AI_DETECT_COOLDOWN_SEC: ${AI_DETECT_COOLDOWN_SEC:-3600}
+      AI_DETECT_MIN_EVENTS: ${AI_DETECT_MIN_EVENTS:-5}
+      # UEBA (docs/ueba.md): behavioural baselines + five detections. off | shadow (default: findings in its own tables, nothing reaches the alert queue) | alerts
+      UEBA_MODE: ${UEBA_MODE:-shadow}
+      UEBA_INTERVAL_SEC: ${UEBA_INTERVAL_SEC:-300}
+      UEBA_BASELINE_DAYS: ${UEBA_BASELINE_DAYS:-14}
+      UEBA_BASELINE_REFRESH_H: ${UEBA_BASELINE_REFRESH_H:-6}
+      UEBA_BASELINE_LAG_H: ${UEBA_BASELINE_LAG_H:-6}
+      UEBA_BUCKET_MIN: ${UEBA_BUCKET_MIN:-15}
+      UEBA_MIN_ACTIVE_DAYS: ${UEBA_MIN_ACTIVE_DAYS:-5}
+      UEBA_MIN_LOGINS: ${UEBA_MIN_LOGINS:-15}
+      UEBA_MIN_BUCKETS: ${UEBA_MIN_BUCKETS:-288}
+      UEBA_FAILED_MIN_EVENTS: ${UEBA_FAILED_MIN_EVENTS:-5}
+      UEBA_PRIV_MIN_EVENTS: ${UEBA_PRIV_MIN_EVENTS:-3}
+      UEBA_TAIL_ALPHA: ${UEBA_TAIL_ALPHA:-0.001}
+      UEBA_MIN_SCORE: ${UEBA_MIN_SCORE:-40}
+      UEBA_ALERT_MIN_SCORE: ${UEBA_ALERT_MIN_SCORE:-55}
+      UEBA_ALERT_MIN_CONFIDENCE: ${UEBA_ALERT_MIN_CONFIDENCE:-medium}
+      UEBA_ALERT_MAX_PER_HOUR: ${UEBA_ALERT_MAX_PER_HOUR:-10}
+      UEBA_ALERT_DEDUP_HOURS: ${UEBA_ALERT_DEDUP_HOURS:-12}
+      UEBA_MAX_ENTITIES: ${UEBA_MAX_ENTITIES:-2000}
+      UEBA_MAX_ROWS: ${UEBA_MAX_ROWS:-500000}
+      UEBA_LOCAL_UTC_OFFSET_MIN: ${UEBA_LOCAL_UTC_OFFSET_MIN:-0}
+      UEBA_USER_SCOPE: ${UEBA_USER_SCOPE:-host}
+      UEBA_DETECTIONS: ${UEBA_DETECTIONS:-failed_login_burst,new_login_source,unusual_login_hour,rare_process,privilege_activity_spike}
+      UEBA_SERVICE_ACCOUNTS: ${UEBA_SERVICE_ACCOUNTS:-}
+      UEBA_SHARED_ACCOUNTS: ${UEBA_SHARED_ACCOUNTS:-}
+      UEBA_IGNORE_USERS: ${UEBA_IGNORE_USERS:--,unknown,(unknown),n/a,none,nobody}
+      UEBA_WEIGHTS: ${UEBA_WEIGHTS:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["ai"]
+    restart: unless-stopped
+    networks: [backend]
+    volumes: [ollama-data:/root/.ollama]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+
+  api:
+    build: { context: ., dockerfile: backend/api/Dockerfile }
+    image: siemxdr-api:local
+    restart: unless-stopped
+    networks: [backend]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    ports: ["${BIND_ADDR:-127.0.0.1}:${API_PORT:-8481}:8481"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [api-audit:/var/lib/siem-audit]            # survives a container restart or re-create: unsent audit entries are not lost
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CH_API_PASSWORD: ${CH_API_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      TRACKER_AUDIT_KEY: ${TRACKER_AUDIT_KEY:-}                    # alert tracker (docs/alert-tracker.md): signs and checks the history's hash chain; the same value as the ai service
+      TRACKER_SLA_HOURS: ${TRACKER_SLA_HOURS:-}
+      TRACKER_JIRA_COMMENTS: ${TRACKER_JIRA_COMMENTS:-true}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      NOTIFY_RDAP_URL: ${NOTIFY_RDAP_URL:-}                        # empty: no address-ownership lookup (nothing is sent outside). Otherwise a RDAP service; only public addresses are sent, each lookup is audited
+      NOTIFY_RDAP_TIMEOUT_MS: ${NOTIFY_RDAP_TIMEOUT_MS:-3000}
+      AUDIT_SPOOL_DIR: /var/lib/siem-audit                         # audit entries are written here before they are sent to ClickHouse, and replayed after a crash or restart (docs/audit-durability.md)
+      AUDIT_SPOOL_MAX: ${AUDIT_SPOOL_MAX:-100000}
+      AUDIT_SPOOL_FSYNC: ${AUDIT_SPOOL_FSYNC:-true}
+      INGEST_ADMIN_URL: http://ingest:8483
+      INGEST_ADMIN_TOKEN: ${INGEST_ADMIN_TOKEN}
+      SIGNER_URL: http://signer:8095                             # only reachable when the signer profile is up
+      SIGNER_TOKEN: ${SIGNER_TOKEN:-}
+      RESPONSE_DISPATCH_ENABLED: ${RESPONSE_DISPATCH_ENABLED:-false}      # sending commands to hosts: OFF by default; the signer has its own switch (same variable)
+      AI_GATEWAY_URL: http://ai:8090
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN}
+      AI_ENABLED: ${AI_ENABLED:-true}
+      WAZUH_RULES_ENABLED: ${WAZUH_RULES_ENABLED:-true}           # same values as the processor: MITRE coverage and OWASP results do not count switched-off rules
+      AI_ONLY_ACKNOWLEDGED: ${AI_ONLY_ACKNOWLEDGED:-false}
+      ATTACK_VERSION: ${ATTACK_VERSION:-}                         # ATT&CK release of the bundled technique map; unset: shown as not recorded (docs/mitre-attack.md)
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}                   # shown by the model check; the ai service decides which model runs
+      # Official documentation retrieval (docs/configuration-assessment.md): off by default. On: an analyst can make the API fetch allow-listed documentation and advisory pages.
+      GUIDANCE_SOURCE_FETCH: ${GUIDANCE_SOURCE_FETCH:-false}
+      # Operations (docs/exports.md, docs/suppressions.md, docs/metrics.md)
+      EXPORT_MAX_ROWS: ${EXPORT_MAX_ROWS:-5000}                   # rows in one CSV export (100-50000); the file says when it was cut
+      SUPPRESSION_MAX_DAYS: ${SUPPRESSION_MAX_DAYS:-90}           # longest a rule suppression may last (1-365)
+      SUPPRESSION_MAX_ACTIVE: ${SUPPRESSION_MAX_ACTIVE:-200}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}                           # empty: /metrics is off. 16+ characters: Prometheus may scrape http://api:8481/metrics with this bearer token
+      # SOC overview (docs/soc-overview.md): thresholds of the review signals and when ingestion is called stopped
+      SOC_FAIL_MIN: ${SOC_FAIL_MIN:-5}
+      SOC_FAIL_WINDOW_MIN: ${SOC_FAIL_WINDOW_MIN:-10}
+      SOC_PROX_WINDOW_MIN: ${SOC_PROX_WINDOW_MIN:-15}
+      SOC_STALE_MIN: ${SOC_STALE_MIN:-30}
+      SOC_MAX_ROWS: ${SOC_MAX_ROWS:-10}
+      # System Logs (docs/system-logs.md): when a source counts as stale / lagging, and the retention shown on the page
+      SYSLOG_POLL_STALE_MIN: ${SYSLOG_POLL_STALE_MIN:-15}
+      SYSLOG_LAG_WARN_S: ${SYSLOG_LAG_WARN_S:-300}
+      SYSLOG_LAG_WINDOW_MIN: ${SYSLOG_LAG_WINDOW_MIN:-60}
+      SYSLOG_HEARTBEAT_STALE_MIN: ${SYSLOG_HEARTBEAT_STALE_MIN:-15}
+      SYSLOG_RETENTION_DAYS: ${SYSLOG_RETENTION_DAYS:-30}
+      # Agent deployment (docs/agent-deployment.md). There is no remote execution: these settings control the short-lived enrollment workflow and the approved package list.
+      AGENT_DEPLOY_ENABLED: ${AGENT_DEPLOY_ENABLED:-true}
+      AGENT_PUBLIC_URL: ${AGENT_PUBLIC_URL:-}                      # the ingest address HOSTS use, e.g. https://agents.example.internal:8482 (empty: the console refuses to create deployments)
+      AGENT_PACKAGES_FILE: ${AGENT_PACKAGES_FILE:-/etc/siem/agent-packages.json}   # mount your signed manifest here (see the commented volume below)
+      AGENT_PACKAGE_BASE_URL: ${AGENT_PACKAGE_BASE_URL:-}          # https:// prefix every package url must start with; empty: no package source is trusted
+      AGENT_SIGNING_PUBLIC_KEY_FILE: ${AGENT_SIGNING_PUBLIC_KEY_FILE:-/etc/siem/agent-signing.pub}
+      AGENT_REQUIRE_SIGNATURE: ${AGENT_REQUIRE_SIGNATURE:-true}
+      AGENT_DEPLOY_CHANNELS: ${AGENT_DEPLOY_CHANNELS:-stable}
+      AGENT_DEPLOY_TOKEN_TTL_MIN: ${AGENT_DEPLOY_TOKEN_TTL_MIN:-30}
+      AGENT_DEPLOY_CHECKIN_TIMEOUT_MIN: ${AGENT_DEPLOY_CHECKIN_TIMEOUT_MIN:-15}
+      AGENT_DEPLOY_STALL_MIN: ${AGENT_DEPLOY_STALL_MIN:-15}
+      # deployment BY ADDRESS: empty AGENT_DEPLOY_TARGETS = switched off. The allowlist is the only authorization; the probe is off unless you choose tcp (no remote installation exists).
+      AGENT_DEPLOY_TARGETS: ${AGENT_DEPLOY_TARGETS:-}
+      AGENT_DEPLOY_PROBE: ${AGENT_DEPLOY_PROBE:-none}
+      AGENT_DEPLOY_PROBE_PORTS: ${AGENT_DEPLOY_PROBE_PORTS:-22}
+      AGENT_DEPLOY_PROBE_TIMEOUT_MS: ${AGENT_DEPLOY_PROBE_TIMEOUT_MS:-3000}
+      # volumes:   (add under this service) - ./config/agent-packages.json:/etc/siem/agent-packages.json:ro   and   - ./config/agent-signing.pub:/etc/siem/agent-signing.pub:ro
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}               # shown on the retention panel: set it to what the migrations used
+      K8S_STALE_MIN: ${K8S_STALE_MIN:-30}                 # Kubernetes Security page: minutes before a cluster's inventory counts as stale (docs/kubernetes.md)
+      K8S_RBAC_WINDOW_H: ${K8S_RBAC_WINDOW_H:-24}         # hours of RBAC binding records the RBAC tab reads
+      UEBA_SUPPRESS_DAYS: ${UEBA_SUPPRESS_DAYS:-30}
+      UEBA_SUPPRESS_MAX_DAYS: ${UEBA_SUPPRESS_MAX_DAYS:-90}
+      UEBA_STALE_RUN_MIN: ${UEBA_STALE_RUN_MIN:-30}
+      FEED_CVE_STALE_DAYS: ${FEED_CVE_STALE_DAYS:-3}
+      FEED_INDEX_STALE_DAYS: ${FEED_INDEX_STALE_DAYS:-14}
+      FEED_CVE_MAX_AGE_DAYS: ${FEED_CVE_MAX_AGE_DAYS:-14}
+      FEED_INDEX_MAX_AGE_DAYS: ${FEED_INDEX_MAX_AGE_DAYS:-60}
+    volumes: ["./backend/ruleset:/srv/ruleset:ro"]   # read-only: rule/decoder catalog + MITRE names for the UI
+    mem_limit: 384m
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8481/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  ui:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    image: siemxdr-ui:local
+    restart: unless-stopped
+    networks: [backend]
+    depends_on: { api: { condition: service_healthy } }
+    ports: ["${BIND_ADDR:-127.0.0.1}:${UI_PORT:-8480}:8480"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: { API_URL: "http://api:8481" }
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8480/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ---------------- optional profiles ----------------
+  # Vulnerability data importer (CVE advisories from OSV + Debian/Ubuntu package indexes). One-off, not a daemon, so admin credentials exist only while it runs:
+  #   docker compose --profile feeds run --rm feeds status | refresh | import-cve ... | import-index ...      (./scripts/feeds.sh wraps this; schedule `refresh` daily)
+  feeds:
+    <<: *py
+    profiles: ["feeds"]
+    restart: "no"
+    working_dir: /srv/feeds
+    entrypoint: ["python", "feedctl.py"]
+    command: ["status"]
+    # no depends_on: with an external ClickHouse this must not start the bundled one. The tool checks the schema itself and says what is missing.
+    environment:
+      CLICKHOUSE_URL: ${CLICKHOUSE_URL:-http://clickhouse:8123}
+      CH_ADMIN_USER: ${CH_ADMIN_USER:-admin}
+      CH_ADMIN_PASSWORD: ${CH_ADMIN_PASSWORD}
+      FEED_TMP_DIR: /data/tmp
+      FEED_DISTROS: ${FEED_DISTROS:-}
+      FEED_ARCHES: ${FEED_ARCHES:-}
+      FEED_OSV_BASE: ${FEED_OSV_BASE:-https://osv-vulnerabilities.storage.googleapis.com}
+      FEED_DEBIAN_MIRROR: ${FEED_DEBIAN_MIRROR:-https://deb.debian.org/debian}
+      FEED_DEBIAN_SECURITY: ${FEED_DEBIAN_SECURITY:-https://security.debian.org/debian-security}
+      FEED_UBUNTU_MIRROR: ${FEED_UBUNTU_MIRROR:-https://archive.ubuntu.com/ubuntu}
+      FEED_INDEX_COMPONENTS: ${FEED_INDEX_COMPONENTS:-}
+      FEED_MAX_MB: ${FEED_MAX_MB:-2048}
+      FEED_VERIFY_GPG: ${FEED_VERIFY_GPG:-require}
+    volumes: [feeds-data:/data]
+    mem_limit: 768m
+
+  demo:
+    <<: *py
+    profiles: ["demo"]
+    working_dir: /srv/demo
+    command: ["python", "generate.py", "--backfill-hours", "24"]
+    depends_on: { ingest: { condition: service_healthy } }
+    environment:
+      INGEST_URL: https://ingest:8482
+      DEMO_ENROLL_TOKEN: ${DEMO_ENROLL_TOKEN:-}
+    volumes: [demo-data:/data, "./certs/ca.pem:/certs/ca.pem:ro"]
+    mem_limit: 192m
+
+  agent-py3:
+    <<: *py
+    profiles: ["agent"]
+    working_dir: /srv/agent
+    command: ["sh", "/srv/agent/docker/entrypoint.sh"]
+    depends_on: { ingest: { condition: service_healthy } }
+    environment:
+      SIEM_SERVER_URL: https://ingest:8482
+      SIEM_ENROLL_TOKEN: ${AGENT_ENROLL_TOKEN:-}
+      SIEM_STATE_DIR: /data/state
+      PY_BIN: python
+    volumes: [agent-py3-data:/data, "./certs/ca.pem:/certs/ca.pem:ro"]
+    mem_limit: 128m
+
+  agent-py27:
+    build: { context: ., dockerfile: backend/agent/docker/Dockerfile.py27 }
+    image: siemxdr-agent-py27:local
+    profiles: ["legacy"]
+    restart: unless-stopped
+    networks: [backend]
+    depends_on: { ingest: { condition: service_healthy } }
+    environment:
+      SIEM_SERVER_URL: https://ingest:8482
+      SIEM_ENROLL_TOKEN: ${LEGACY_ENROLL_TOKEN:-}
+      SIEM_STATE_DIR: /data/state
+      PY_BIN: python
+    volumes: [agent-py27-data:/data, "./certs/ca.pem:/certs/ca.pem:ro"]
+    mem_limit: 128m
+
+  docker-collector:
+    <<: *py
+    profiles: ["collectors"]
+    working_dir: /srv/collectors
+    command: ["python", "docker_collector.py"]
+    read_only: true
+    user: "10001:10001"
+    group_add: ["${DOCKER_GID:-0}"]   # group that owns /var/run/docker.sock (Docker Desktop: 0; Linux: `stat -c %g /var/run/docker.sock`). Root-equivalent access - see docs/security.md
+    depends_on: { ingest: { condition: service_healthy } }
+    environment:
+      INGEST_URL: https://ingest:8482
+      COLLECTOR_ENROLL_TOKEN: ${COLLECTOR_ENROLL_TOKEN:-}
+      DOCKER_HOST_LABEL: ${DOCKER_HOST_LABEL:-docker-desktop}
+      COLLECTOR_EXCLUDE_NAME_REGEX: ${COLLECTOR_EXCLUDE_NAME_REGEX:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - docker-collector-data:/data
+      - ./certs/ca.pem:/certs/ca.pem:ro
+    mem_limit: 192m
+
+networks:
+  backend: { driver: bridge }
+
+volumes:
+  kafka-data:
+  clickhouse-data:
+  ingest-data:
+  ollama-data:
+  demo-data:
+  agent-py3-data:
+  agent-py27-data:
+  docker-collector-data:
+  feeds-data:
+  signer-data:
+  api-audit:

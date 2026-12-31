@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Service
+metadata: { name: clickhouse, namespace: siem, labels: { app: clickhouse } }
+spec:
+  selector: { app: clickhouse }
+  ports: [{ name: http, port: 8123, targetPort: 8123 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: clickhouse, namespace: siem }
+spec:
+  serviceName: clickhouse
+  replicas: 1                      # single node: NOT highly available
+  selector: { matchLabels: { app: clickhouse } }
+  template:
+    metadata: { labels: { app: clickhouse } }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:24.8
+          ports: [{ name: http, containerPort: 8123 }]
+          env:
+            - { name: CLICKHOUSE_USER, value: admin }
+            - { name: CLICKHOUSE_PASSWORD, valueFrom: { secretKeyRef: { name: siem-secrets, key: CH_ADMIN_PASSWORD } } }
+            - { name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1" }
+            - { name: CLICKHOUSE_DB, value: siem }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/clickhouse }
+            - { name: config, mountPath: /etc/clickhouse-server/config.d/low-resources.xml, subPath: low-resources.xml, readOnly: true }
+          resources: { requests: { cpu: 500m, memory: 1536Mi }, limits: { memory: 2Gi } }
+          # The image entrypoint chowns /var/lib/clickhouse and generates users.d as root, then drops privileges,
+          # so it runs with the image defaults (no readOnlyRootFilesystem / dropped caps).
+          securityContext: { allowPrivilegeEscalation: false, seccompProfile: { type: RuntimeDefault } }
+          startupProbe:
+            httpGet: { path: /ping, port: 8123 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /ping, port: 8123 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: 8123 }
+            periodSeconds: 20
+            failureThreshold: 6
+      volumes:
+        - { name: config, configMap: { name: clickhouse-config } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        # storageClassName: standard
+        resources: { requests: { storage: 50Gi } }

@@ -1,0 +1,5 @@
+{
+  "title": "Minimal (logs only)",
+  "description": "System and authentication logs plus heartbeat. File integrity monitoring and software/process inventory are switched off.",
+  "config": { "collectors": { "fim": { "enabled": false }, "inventory": { "enabled": false } } }
+}

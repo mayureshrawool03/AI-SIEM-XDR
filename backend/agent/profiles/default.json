@@ -1,0 +1,5 @@
+{
+  "title": "Default",
+  "description": "The agent\u0027s built-in defaults for the platform: logs, file integrity, inventory, system logs.",
+  "config": {}
+}

@@ -1,0 +1,12 @@
+# line endings are LF everywhere (scripts, SQL and YAML break with CRLF); binaries are never diffed or converted
+* text=auto eol=lf
+*.sh text eol=lf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.gz binary
+*.db binary
+*.pem binary
+*.key binary
+# vendored third-party rules: keep as shipped
+backend/ruleset/** linguist-vendored

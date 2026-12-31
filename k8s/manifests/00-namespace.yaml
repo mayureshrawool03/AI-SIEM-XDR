@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: siem
+  labels:
+    pod-security.kubernetes.io/enforce: baseline   # clickhouse/kafka/ollama run with their image defaults; everything else meets "restricted"
+    pod-security.kubernetes.io/warn: restricted

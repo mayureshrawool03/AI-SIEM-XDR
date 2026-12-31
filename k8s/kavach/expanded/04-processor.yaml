@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: processor
+  namespace: kavach
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: processor
+  template:
+    metadata:
+      labels:
+        app: processor
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+      - name: regcred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: processor
+        image: registry.example.com/utility/kavach/kavach-backend:latest
+        workingDir: /srv/processor
+        command:
+        - /usr/local/bin/python3.12
+        - main.py
+        env:
+        - name: KAFKA_BOOTSTRAP
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: KAFKA_BOOTSTRAP
+        - name: CLICKHOUSE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: CLICKHOUSE_URL
+        - name: CH_PROCESSOR_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: siem-secrets
+              key: CH_PROCESSOR_PASSWORD
+        - name: ALERT_MIN_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: ALERT_MIN_LEVEL
+        - name: WAZUH_RULES_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: WAZUH_RULES_ENABLED
+        - name: AI_ONLY_ACKNOWLEDGED
+          valueFrom:
+            configMapKeyRef:
+              name: siem-config
+              key: AI_ONLY_ACKNOWLEDGED
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - test -n "$(find /tmp/healthy -mmin -1 2>/dev/null)"
+          periodSeconds: 10
+          failureThreshold: 18
+      volumes:
+      - name: tmp
+        emptyDir: {}

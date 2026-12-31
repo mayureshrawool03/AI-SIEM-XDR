@@ -1,0 +1,442 @@
+{
+ "fields": {
+  "@timestamp": {
+   "array": false,
+   "level": "core",
+   "type": "date"
+  },
+  "agent.id": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "agent.version": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "container.id": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "container.image.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "container.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "destination.ip": {
+   "array": false,
+   "level": "core",
+   "type": "ip"
+  },
+  "destination.port": {
+   "array": false,
+   "level": "core",
+   "type": "long"
+  },
+  "ecs.version": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.action": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.category": {
+   "allowed": [
+    "api",
+    "authentication",
+    "configuration",
+    "database",
+    "driver",
+    "email",
+    "file",
+    "host",
+    "iam",
+    "intrusion_detection",
+    "library",
+    "malware",
+    "network",
+    "package",
+    "process",
+    "registry",
+    "session",
+    "threat",
+    "vulnerability",
+    "web"
+   ],
+   "array": true,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.code": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "event.dataset": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.id": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.ingested": {
+   "array": false,
+   "level": "core",
+   "type": "date"
+  },
+  "event.kind": {
+   "allowed": [
+    "alert",
+    "asset",
+    "enrichment",
+    "event",
+    "metric",
+    "pipeline_error",
+    "signal",
+    "state"
+   ],
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.module": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.original": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.outcome": {
+   "allowed": [
+    "failure",
+    "success",
+    "unknown"
+   ],
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "event.severity": {
+   "array": false,
+   "level": "core",
+   "type": "long"
+  },
+  "event.type": {
+   "allowed": [
+    "access",
+    "admin",
+    "allowed",
+    "change",
+    "connection",
+    "creation",
+    "deletion",
+    "denied",
+    "end",
+    "error",
+    "group",
+    "indicator",
+    "info",
+    "installation",
+    "protocol",
+    "start",
+    "user"
+   ],
+   "array": true,
+   "level": "core",
+   "type": "keyword"
+  },
+  "file.directory": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "file.hash.sha256": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "file.mode": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "file.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "file.owner": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "file.path": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "file.size": {
+   "array": false,
+   "level": "extended",
+   "type": "long"
+  },
+  "host.id": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "host.name": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "http.response.status_code": {
+   "array": false,
+   "level": "extended",
+   "type": "long"
+  },
+  "log.file.path": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "message": {
+   "array": false,
+   "level": "core",
+   "type": "match_only_text"
+  },
+  "network.direction": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "network.transport": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  },
+  "orchestrator.cluster.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "orchestrator.namespace": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "orchestrator.resource.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "orchestrator.resource.type": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "orchestrator.type": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.command_line": {
+   "array": false,
+   "level": "extended",
+   "type": "wildcard"
+  },
+  "process.entity_id": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.executable": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.exit_code": {
+   "array": false,
+   "level": "extended",
+   "type": "long"
+  },
+  "process.hash.sha256": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.parent.command_line": {
+   "array": false,
+   "level": "extended",
+   "type": "wildcard"
+  },
+  "process.parent.entity_id": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.parent.executable": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.parent.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "process.parent.pid": {
+   "array": false,
+   "level": "core",
+   "type": "long"
+  },
+  "process.pid": {
+   "array": false,
+   "level": "core",
+   "type": "long"
+  },
+  "process.working_directory": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "related.hosts": {
+   "array": true,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "related.ip": {
+   "array": true,
+   "level": "extended",
+   "type": "ip"
+  },
+  "related.user": {
+   "array": true,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "rule.id": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "rule.name": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "source.ip": {
+   "array": false,
+   "level": "core",
+   "type": "ip"
+  },
+  "source.port": {
+   "array": false,
+   "level": "core",
+   "type": "long"
+  },
+  "tags": {
+   "array": true,
+   "level": "core",
+   "type": "keyword"
+  },
+  "threat.framework": {
+   "array": false,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "threat.tactic.name": {
+   "array": true,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "threat.technique.id": {
+   "array": true,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "threat.technique.subtechnique.id": {
+   "array": true,
+   "level": "extended",
+   "type": "keyword"
+  },
+  "user.name": {
+   "array": false,
+   "level": "core",
+   "type": "keyword"
+  }
+ },
+ "format": "kavach-ecs-subset/1",
+ "generated_by": "scripts/ecs-snapshot.py",
+ "namespaces": [
+  "@timestamp",
+  "agent",
+  "client",
+  "cloud",
+  "container",
+  "data_stream",
+  "destination",
+  "device",
+  "dll",
+  "dns",
+  "ecs",
+  "email",
+  "error",
+  "event",
+  "faas",
+  "file",
+  "group",
+  "host",
+  "http",
+  "labels",
+  "log",
+  "message",
+  "network",
+  "observer",
+  "orchestrator",
+  "organization",
+  "package",
+  "process",
+  "registry",
+  "related",
+  "rule",
+  "server",
+  "service",
+  "source",
+  "span",
+  "tags",
+  "threat",
+  "tls",
+  "trace",
+  "transaction",
+  "url",
+  "user",
+  "user_agent",
+  "volume",
+  "vulnerability"
+ ],
+ "source": "https://raw.githubusercontent.com/elastic/ecs/v8.17.0/generated/ecs/ecs_flat.yml",
+ "source_sha256": "4c72bf4d0fa7b79a101ac86c5d175092557a8ed318c29db817bd85186db207f0",
+ "version": "8.17.0"
+}

@@ -1,0 +1,80 @@
+# Agent/collector endpoint. TLS on 8482 (published via the LoadBalancer in this file), admin on 8483 (cluster-internal only).
+# SQLite identity store lives on a PVC, so this is a single replica with the Recreate strategy.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: ingest-data, namespace: kavach }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: kavach-ingest      # must match the PV in optional/ingest-pv.yaml; remove this line if your cluster provisions volumes automatically
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ingest, namespace: kavach, labels: { app: ingest } }
+spec:
+  selector: { app: ingest }
+  ports:
+    - { name: agents, port: 8482, targetPort: 8482 }
+    - { name: admin, port: 8483, targetPort: 8483 }     # reached only by the api (NetworkPolicy); never exposed outside
+---
+# Public agent endpoint. Agents verify the hostname, so point DNS at this LB and put that name in the cert SAN (gen-secrets.sh INGEST_HOSTNAME).
+# On bare metal without a LB controller use type: NodePort instead.
+apiVersion: v1
+kind: Service
+metadata: { name: ingest-agents, namespace: kavach, labels: { app: ingest } }
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector: { app: ingest }
+  ports: [{ name: agents, port: 8482, targetPort: 8482 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ingest, namespace: kavach }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: ingest } }
+  template:
+    metadata: { labels: { app: ingest } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false      # Kubernetes would otherwise inject INGEST_PORT=tcp://..., UI_PORT=tcp://... and break the apps
+      imagePullSecrets: [{ name: regcred }]      # private registry (see README)
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: ingest
+          image: __REGISTRY__/kavach-backend:__TAG__
+          workingDir: /srv/ingest
+          command: ["python3", "run.py"]
+          ports: [{ name: agents, containerPort: 8482 }, { name: admin, containerPort: 8483 }]
+          env:
+            - { name: KAFKA_BOOTSTRAP, valueFrom: { configMapKeyRef: { name: siem-config, key: KAFKA_BOOTSTRAP } } }
+            - { name: INGEST_ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: siem-secrets, key: INGEST_ADMIN_TOKEN } } }
+            - { name: INGEST_SIGNER_TOKEN, valueFrom: { secretKeyRef: { name: siem-signer, key: INGEST_SIGNER_TOKEN, optional: true } } }     # lets the response-command signer ask which responder serves a host (one read-only question); no secret: ingest works as before
+            - { name: METRICS_TOKEN, valueFrom: { secretKeyRef: { name: siem-metrics, key: METRICS_TOKEN, optional: true } } }     # no secret: /metrics stays off (docs/metrics.md)
+            - { name: INGEST_RATE_PER_AGENT, valueFrom: { configMapKeyRef: { name: siem-config, key: INGEST_RATE_PER_AGENT } } }
+            - { name: INGEST_MAX_INFLIGHT_EVENTS, valueFrom: { configMapKeyRef: { name: siem-config, key: INGEST_MAX_INFLIGHT_EVENTS } } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tls, mountPath: /certs, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 384Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          startupProbe:
+            httpGet: { path: /readyz, port: 8483 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8483 }
+            periodSeconds: 10
+            timeoutSeconds: 6
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8483 }
+            periodSeconds: 20
+            timeoutSeconds: 6
+            failureThreshold: 5
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: ingest-data } }
+        - { name: tls, secret: { secretName: ingest-tls, defaultMode: 0440 } }   # ca.pem, ingest.pem, ingest.key (see gen-secrets.sh)
+        - { name: tmp, emptyDir: {} }
